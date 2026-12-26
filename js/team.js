@@ -113,32 +113,52 @@ function nextSundays(n = 8) {
   let first = addDays(today, wd === 0 ? 0 : 7 - wd);
   return Array.from({ length: n }, (_, i) => addDays(first, i * 7));
 }
+export function sectionPart(key) {
+  const l = data.lsec.find((x) => x.key === key);
+  return (l && l.part) || (key === 'afternoon' ? 'pm' : 'am');
+}
+export function sundayLink(slug) { return `${appUrl()}#/s/${encodeURIComponent(slug)}`; }
+
 export async function viewLeader(main, q) {
   if (!needRole(main, ['leader', 'admin'], T('The line-up picker', 'Ang pagpili ng line-up'))) return;
-  const secs = data.lsec.filter((s) => s.active);
+  let part = q.get('p') || localStorage.getItem('mgbc.part') || '';
+  const partSecs = () => data.lsec.filter((s) => s.active && sectionPart(s.key) === part);
   let date = q.get('d') || nextSundays(1)[0];
   let pick = {}; let leaderName = auth.me.display_name || ''; let dateLang = prefs.lang;
-  let loaded = null;
+  let loaded = null; let sent = false;
 
   const load = async () => {
     main.innerHTML = spinner;
     const { data: snap } = await sb.rpc('wh_team_snapshot', { p_date: date });
-    loaded = snap; pick = {};
-    for (const s of secs) {
+    loaded = snap; pick = {}; sent = false;
+    for (const s of data.lsec.filter((x) => x.active)) {
       const items = ((snap && snap.items) || []).filter((i) => i.section_key === s.key).sort((a, b) => a.position - b.position);
       pick[s.key] = items.map((i) => ({ hymn_id: i.hymn_id, title_en: i.title_en, title_tl: i.title_tl, title: i.title, numbers: i.numbers || {}, languages: i.languages || [], language: i.language || 'en', kind: i.kind, scripture_ref: i.scripture_ref }));
     }
     draw();
   };
   const secStatus = (key) => loaded && (loaded.sections || []).find((x) => x.key === key);
+  const partLabel = (p) => p === 'pm' ? T('Afternoon (PM)', 'Hapon (PM)') : T('Morning (AM)', 'Umaga (AM)');
+  const partSub = (p) => data.lsec.filter((s) => s.active && sectionPart(s.key) === p).map((s) => prefs.lang === 'tl' ? s.label_tl || s.label_en : s.label_en).join(' + ');
 
   const draw = () => {
+    if (!part) {
+      main.innerHTML = `<h1>${T('Pick the line-up', 'Pumili ng line-up')}</h1>
+        <p class="muted">${T('Which part are you leading?', 'Aling bahagi ang pangungunahan mo?')}</p>
+        ${['am', 'pm'].map((p) => `<button class="card item" data-part="${p}" style="width:100%;text-align:left;cursor:pointer"><div class="grow"><div class="t1" style="font-size:1.1rem">${partLabel(p)}</div><div class="t2">${esc(partSub(p))}</div></div><span class="badge gold">›</span></button>`).join('')}`;
+      $$('[data-part]').forEach((b) => b.onclick = () => { part = b.dataset.part; localStorage.setItem('mgbc.part', part); load(); });
+      return;
+    }
+    const secs = partSecs();
     const sundays = nextSundays(8);
+    const anySubmitted = secs.some((s) => (secStatus(s.key) || {}).status === 'submitted');
     main.innerHTML = `<h1>${T('Pick the line-up', 'Pumili ng line-up')}</h1>
-      <div class="card"><div class="f" style="margin-top:0">${T('Date', 'Petsa')}</div>
+      <div class="card"><div class="f" style="margin-top:0">${T('Part you lead', 'Bahaging pangungunahan')}</div>
+        <div class="seg" role="group">${['am', 'pm'].map((p) => `<button data-part="${p}" aria-pressed="${p === part}">${partLabel(p)}</button>`).join('')}</div>
+        <div class="f">${T('Date', 'Petsa')}</div>
         <div class="datebtns">${sundays.map((d) => `<button data-d="${d}" aria-pressed="${d === date}"><b>${esc(fmtDate(d).replace(/, \d{4}$/, ''))}</b><span>${d.slice(0, 4)}</span></button>`).join('')}</div>
         <label class="btn sm datepick" style="margin-top:10px">📅 ${T('Choose another date', 'Pumili ng ibang petsa')}<input id="od" type="date" value="${date}" aria-label="${T('Choose another date', 'Pumili ng ibang petsa')}"></label>
-        <p class="t1" style="margin:12px 0 0">${T('Line-up for', 'Line-up para sa')} ${esc(fmtDate(date))}</p>
+        <p class="t1" style="margin:12px 0 0">${esc(partLabel(part))} · ${esc(fmtDate(date))}</p>
       </div>
       <label class="f" for="ln">${T('Worship leader name', 'Pangalan ng worship leader')}</label><input id="ln" type="text" value="${esc(leaderName)}">
       ${secs.map((s) => {
@@ -155,17 +175,18 @@ export async function viewLeader(main, q) {
           ${list.length < s.max_hymns ? `<div class="search" style="margin-top:8px"><input type="search" data-q placeholder="${T('Add: hymn number or words', 'Magdagdag: numero o salita')}" style="padding-left:14px;font-size:1rem;min-height:50px"></div><div data-r></div>` : ''}
         </div>`;
       }).join('')}
-      <button class="btn primary wide" id="submit" style="min-height:58px;font-size:1.1rem">${T('Submit line-up', 'Ipadala ang line-up')}</button>
-      <p id="smsg"></p><div id="imgOut"></div>`;
+      <button class="btn primary wide" id="submit" style="min-height:58px;font-size:1.1rem">${T('Submit', 'Ipadala')} ${esc(partLabel(part))}</button>
+      <p id="smsg"></p><div id="shareOut"></div>`;
 
+    $$('[data-part]').forEach((b) => b.onclick = () => { part = b.dataset.part; localStorage.setItem('mgbc.part', part); draw(); });
     $$('[data-d]').forEach((b) => b.onclick = () => { date = b.dataset.d; load(); });
     $('#od').onchange = (e) => { if (e.target.value) { date = e.target.value; load(); } };
     $('#ln').oninput = (e) => { leaderName = e.target.value; };
     $$('[data-sec]').forEach((card) => {
       const key = card.dataset.sec; const list = pick[key];
-      $$('[data-rm]', card).forEach((b) => b.onclick = () => { list.splice(+b.dataset.rm, 1); draw(); });
-      $$('[data-up]', card).forEach((b) => b.onclick = () => { const n = +b.dataset.up; if (n > 0) { [list[n - 1], list[n]] = [list[n], list[n - 1]]; draw(); } });
-      $$('[data-lang]', card).forEach((b) => b.onclick = () => { const it = list[+b.dataset.lang]; it.language = it.language === 'tl' ? 'en' : 'tl'; draw(); });
+      $$('[data-rm]', card).forEach((b) => b.onclick = () => { list.splice(+b.dataset.rm, 1); sent = false; draw(); });
+      $$('[data-up]', card).forEach((b) => b.onclick = () => { const n = +b.dataset.up; if (n > 0) { [list[n - 1], list[n]] = [list[n], list[n - 1]]; sent = false; draw(); } });
+      $$('[data-lang]', card).forEach((b) => b.onclick = () => { const it = list[+b.dataset.lang]; it.language = it.language === 'tl' ? 'en' : 'tl'; sent = false; draw(); });
       const qi = $('[data-q]', card), r = $('[data-r]', card);
       if (!qi) return;
       const run = async () => {
@@ -178,17 +199,19 @@ export async function viewLeader(main, q) {
         $$('[data-add]', r).forEach((b) => b.onclick = () => {
           const h = rows.find((x) => x.id === b.dataset.add);
           list.push({ hymn_id: h.id, title_en: h.title_en, title_tl: h.title_tl, numbers: h.numbers || {}, languages: h.languages || [], language: b.dataset.l, kind: 'hymn' });
-          draw(); const nq = $(`[data-sec="${key}"] [data-q]`); nq && nq.focus();
+          sent = false; draw(); const nq = $(`[data-sec="${key}"] [data-q]`); nq && nq.focus();
         });
       };
       const runD = debounce(run, 220);
       qi.addEventListener('input', () => (/^#?\d{1,4}$/.test(qi.value.trim()) ? run() : runD()));
     });
     $('#submit').onclick = submit;
+    if (sent || (anySubmitted && loaded)) showShare();
   };
 
   const submit = async () => {
     const msg = $('#smsg'); msg.innerHTML = '';
+    const secs = partSecs();
     const toSend = secs.filter((s) => (pick[s.key] || []).length);
     if (!toSend.length) { msg.innerHTML = `<span class="err">${T('Add at least one hymn.', 'Magdagdag ng kahit isang himno.')}</span>`; return; }
     for (const s of toSend) {
@@ -207,36 +230,59 @@ export async function viewLeader(main, q) {
         if (error) throw error; snap = d;
       }
     } catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; $('#submit').disabled = false; return; }
-    loaded = snap;
-    msg.innerHTML = `<span class="okmsg">✓ ${T('Sent. The presenter will have it ready on', 'Naipadala. Handa na ito sa presenter sa')} ${esc(fmtDate(date))}.</span>`;
-    $('#submit').disabled = false;
-    showImage(snap);
+    loaded = { ...snap, service_id: loaded && loaded.service_id }; sent = true;
+    draw();
+    $('#smsg').innerHTML = `<span class="okmsg">✓ ${T('Sent. The presenter will have it ready on', 'Naipadala. Handa na ito sa presenter sa')} ${esc(fmtDate(date))}.</span>`;
+    $('#shareOut').scrollIntoView({ behavior: 'smooth' });
   };
 
-  const showImage = async (snap) => {
-    const out = $('#imgOut');
-    out.innerHTML = `<div class="card"><div class="row wrap"><b class="grow">${T('Line-up image for the group chat', 'Larawan ng line-up para sa group chat')}</b>
+  // The image shows exactly what is on screen for this part.
+  const imageSnap = () => {
+    const secs = partSecs().filter((s) => (pick[s.key] || []).length);
+    const sv = (loaded && loaded.sections) || [];
+    return {
+      service: { service_date: date, slug: loaded && loaded.service && loaded.service.slug },
+      sections: secs.map((s) => {
+        const x = sv.find((y) => y.key === s.key) || {};
+        return { key: s.key, label: s.label_en, position: s.position, starts_at: x.starts_at || `${date}T${(s.default_start || '09:00').slice(0, 5)}:00+08:00`, leader_name: leaderName || x.leader_name };
+      }),
+      items: secs.flatMap((s) => pick[s.key].map((it, n) => ({ ...it, section_key: s.key, position: s.position * 100 + n + 1 }))),
+    };
+  };
+
+  const showShare = async () => {
+    const out = $('#shareOut'); if (!out) return;
+    const slug = loaded && loaded.service && loaded.service.slug;
+    const link = slug ? sundayLink(slug) : appUrl();
+    out.innerHTML = `<div class="card"><b>${T('Share with the church', 'Ibahagi sa simbahan')}</b>
+      <p class="muted small" style="margin:4px 0 8px">${T('Viewer link for', 'Link para sa')} ${esc(fmtDate(date))}. ${T('Both worship leaders of this Sunday share the same link.', 'Iisang link ang gamit ng dalawang worship leader sa Linggong ito.')}</p>
+      <input type="text" readonly value="${esc(link)}" id="lk" aria-label="${T('Viewer link', 'Link')}">
+      <div class="row wrap" style="margin-top:8px"><button class="btn grow" id="cp">${T('Copy link', 'Kopyahin ang link')}</button><button class="btn grow" id="sl" ${navigator.share ? '' : 'hidden'}>${T('Share link', 'Ibahagi ang link')}</button></div>
+      <div class="row wrap" style="margin-top:16px"><b class="grow">${T('Line-up image', 'Larawan ng line-up')}</b>
       <div class="seg"><button data-il="en" aria-pressed="${dateLang === 'en'}">English</button><button data-il="tl" aria-pressed="${dateLang === 'tl'}">Tagalog</button></div></div>
       <div id="imgBox" style="margin-top:10px">${spinner}</div>
-      <div class="row wrap" style="margin-top:10px"><button class="btn primary grow" id="dl">⬇ ${T('Download image', 'I-download')}</button><button class="btn grow" id="sh" hidden>${T('Share', 'Ibahagi')}</button></div></div>`;
+      <div class="row wrap" style="margin-top:10px"><button class="btn primary grow" id="dl">⬇ ${T('Download image', 'I-download')}</button><button class="btn grow" id="sh" hidden>${T('Share image', 'Ibahagi ang larawan')}</button></div></div>`;
+    $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(link); toast(T('Link copied', 'Nakopya ang link')); } catch { $('#lk').select(); document.execCommand('copy'); toast(T('Link copied', 'Nakopya ang link')); } };
+    $('#sl').onclick = () => navigator.share({ title: 'MGBC Hymns · ' + fmtDate(date, dateLang), text: fmtDate(date, dateLang), url: link }).catch(() => {});
     const render = async () => {
-      const blob = await drawLineupImage(snap, dateLang);
+      const snap = imageSnap();
+      if (!snap.items.length) { $('#imgBox').innerHTML = `<p class="muted">${T('Add hymns to make the image.', 'Magdagdag ng himno para sa larawan.')}</p>`; return; }
+      const blob = await drawLineupImage(snap, dateLang, link);
       const url = URL.createObjectURL(blob);
-      $('#imgBox').innerHTML = `<img class="preview-img" src="${url}" alt="${T('Line-up image', 'Larawan ng line-up')}">`;
-      const fname = `MGBC-lineup-${snap.service.service_date}.png`;
+      const box = $('#imgBox'); if (!box) return;
+      box.innerHTML = `<img class="preview-img" src="${url}" alt="${T('Line-up image', 'Larawan ng line-up')}">`;
+      const fname = `MGBC-lineup-${date}-${part.toUpperCase()}.png`;
       $('#dl').onclick = () => { const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); };
       const file = new File([blob], fname, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        const sh = $('#sh'); sh.hidden = false; sh.onclick = () => navigator.share({ files: [file], title: 'MGBC line-up' }).catch(() => {});
+        const sh = $('#sh'); sh.hidden = false; sh.onclick = () => navigator.share({ files: [file], title: 'MGBC line-up', text: link }).catch(() => {});
       }
     };
     $$('[data-il]', out).forEach((b) => b.onclick = () => { dateLang = b.dataset.il; $$('[data-il]', out).forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); });
     await render();
-    out.scrollIntoView({ behavior: 'smooth' });
   };
 
-  await load();
-  if (q.get('img') && loaded) showImage(loaded);
+  if (part) await load(); else draw();
 }
 
 /* Draw the branded line-up image (PNG blob). */
@@ -245,7 +291,7 @@ function loadLogo() {
   if (logoImg) return Promise.resolve(logoImg);
   return new Promise((res) => { const i = new Image(); i.onload = () => { logoImg = i; res(i); }; i.onerror = () => res(null); i.src = 'img/logo.png'; });
 }
-export async function drawLineupImage(snap, lang = 'en') {
+export async function drawLineupImage(snap, lang = 'en', link = null) {
   const W = 1080, P = 72;
   const groups = groupItems(snap);
   const c = document.createElement('canvas'); const x = c.getContext('2d');
@@ -268,7 +314,7 @@ export async function drawLineupImage(snap, lang = 'en') {
     }
     y += 24;
   }
-  const H = Math.max(y + 130, 1080);
+  const H = Math.max(y + 170, 1080);
   c.width = W; c.height = H;
   // background
   const bg = x.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#2a1e12'); bg.addColorStop(.35, '#17110b'); bg.addColorStop(1, '#0f0b07');
@@ -306,7 +352,9 @@ export async function drawLineupImage(snap, lang = 'en') {
     }
   }
   x.textAlign = 'center'; x.fillStyle = '#a8977a'; x.font = font('500', 26);
-  x.fillText((lang === 'tl' ? 'Sumabay sa awit: ' : 'Follow along: ') + appUrl().replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, H - 70);
+  x.fillText(lang === 'tl' ? 'Sumabay sa awit:' : 'Follow along:', W / 2, H - 96);
+  x.fillStyle = '#ddb35c'; x.font = font('600', 28);
+  x.fillText((link || appUrl()).replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, H - 58);
   return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 function sectionLabelLang(key, fb, lang) { const l = data.lsec.find((s) => s.key === key); return l ? (lang === 'tl' ? l.label_tl || l.label_en : l.label_en) : fb; }
@@ -532,6 +580,7 @@ async function adminTimes(ap) {
       <div class="grow"><label class="f">${T('Minutes', 'Minuto')}</label><input type="number" data-f="default_minutes" value="${s.default_minutes || 60}" min="10" max="600"></div></div>
       <div class="row"><div class="grow"><label class="f">${T('Fewest hymns', 'Pinakakaunti')}</label><input type="number" data-f="min_hymns" value="${s.min_hymns}" min="0" max="20"></div>
       <div class="grow"><label class="f">${T('Most hymns', 'Pinakamarami')}</label><input type="number" data-f="max_hymns" value="${s.max_hymns}" min="1" max="20"></div></div>
+      <label class="f">${T('Led by', 'Pinangungunahan ng')}</label><select data-f="part"><option value="am" ${s.part !== 'pm' ? 'selected' : ''}>${T('Morning (AM) leader', 'Leader sa umaga (AM)')}</option><option value="pm" ${s.part === 'pm' ? 'selected' : ''}>${T('Afternoon (PM) leader', 'Leader sa hapon (PM)')}</option></select>
       <label class="toggle"><span>${T('In use', 'Ginagamit')}</span><input type="checkbox" data-f="active" ${s.active ? 'checked' : ''}></label>
       <button class="btn sm" data-save>${T('Save', 'I-save')}</button></div>`).join('') +
     `<div class="card"><b>${T('Update upcoming days', 'I-update ang mga susunod na araw')}</b><p class="muted small">${T('Days already made keep their old times. Tap to move upcoming days to the times above.', 'Ang mga araw na nagawa na ay may lumang oras. Pindutin para ilipat sa mga oras sa itaas.')}</p>
