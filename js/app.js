@@ -2,10 +2,11 @@
 import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
   live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
-} from './core.js?v=13';
-window.mgbcDebug = { live, acceptSnapshot, data };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=13';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=13';
+  watchAdmin, applyAdminChange, APP_V,
+} from './core.js?v=14';
+window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V };
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=14';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=14';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');
@@ -154,6 +155,39 @@ onSnapshot((s) => {
   updateLiveBar();
 });
 
+/* ---------- admin changes ---------- */
+// Viewer screens redraw in place. Team screens (picker, presenter, projector) update themselves
+// so nothing unsaved is lost. A screen with a field being typed in waits until the typing stops.
+const SELF_UPDATING = ['leader', 'present', 'screen', 'live'];
+let adminPending = false;
+function typing() { const a = document.activeElement; return a && main.contains(a) && a.matches('input[type=text],input[type=search],input:not([type]),textarea'); }
+async function redrawForAdmin() {
+  const r = parse().parts[0] || 'home';
+  if (SELF_UPDATING.includes(r)) return;
+  if (typing()) { adminPending = true; return; }
+  adminPending = false;
+  const y = window.scrollY; await route(); window.scrollTo(0, y);
+}
+document.addEventListener('admin-changed', redrawForAdmin);
+main.addEventListener('focusout', () => setTimeout(() => { if (adminPending && !typing()) redrawForAdmin(); }, 50));
+
+/* ---------- every device on the same version ---------- */
+let updateShown = false;
+async function checkVersion() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const v = String((await r.json()).v || ''); if (!v || v === APP_V) return;
+    const key = 'mgbc.reloaded.' + v;
+    const reload = () => { sessionStorage.setItem(key, '1'); location.replace(location.pathname + '?v=' + v + location.hash); };
+    const r0 = parse().parts[0];
+    if (!['leader', 'present', 'admin'].includes(r0) && !sessionStorage.getItem(key)) return reload();
+    if (updateShown) return; updateShown = true;
+    const b = document.createElement('button'); b.className = 'update-pill';
+    b.textContent = T('New version ready · tap to update', 'May bagong bersyon · pindutin para i-update');
+    b.onclick = reload; document.body.appendChild(b);
+  } catch {}
+}
+
 /* ---------- start ---------- */
 document.addEventListener('scale', () => {});
 document.addEventListener('lang', () => { renderTeamNav(); route(); });
@@ -178,7 +212,16 @@ window.addEventListener('hashchange', route);
   await route();
   // Safety net: re-check the live state now and then, and whenever the app comes back to the front.
   setInterval(() => document.visibilityState === 'visible' && refreshLiveNow(), 30000);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refreshLiveNow());
+  watchAdmin();
+  // A phone that slept may have missed admin changes or a new version: check when it comes back.
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    refreshLiveNow(); checkVersion();
+    if (hiddenAt && Date.now() - hiddenAt > 20000) applyAdminChange(['*']);
+  });
+  setTimeout(checkVersion, 3000);
+  setInterval(() => document.visibilityState === 'visible' && checkVersion(), 5 * 60000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 

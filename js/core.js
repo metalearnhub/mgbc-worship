@@ -128,6 +128,28 @@ export async function getHymn(id, fresh = false) {
   hymnCache.set(id, v); return v;
 }
 export function forgetHymn(id) { hymnCache.delete(id); }
+
+/* ---------- admin changes reach every device ----------
+   Each admin edit sends a 'changed' signal on wh-admin. Open screens refresh what they show. */
+export const APP_V = '14';
+let adminT = null; const adminTables = new Set();
+export async function applyAdminChange(tables) {
+  const all = tables.includes('*'); const has = (...n) => all || tables.some((t) => n.includes(t));
+  if (has('wh_hymns', 'wh_hymn_numbers', 'wh_hymnbooks', 'wh_lineup_sections')) { try { await loadBasics(); } catch {} }
+  if (has('wh_hymns', 'wh_hymn_numbers', 'wh_hymn_sections')) hymnCache.clear();
+  if (auth.session && has('wh_team', 'wh_join_requests')) await refreshMe();
+  document.dispatchEvent(new CustomEvent('admin-changed', { detail: { tables: all ? ['*'] : tables } }));
+}
+let adminSubscribedOnce = false;
+export function watchAdmin() {
+  sb.channel('wh-admin').on('broadcast', { event: 'changed' }, ({ payload }) => {
+    adminTables.add((payload && payload.table) || '*'); clearTimeout(adminT);
+    adminT = setTimeout(() => { const t = [...adminTables]; adminTables.clear(); applyAdminChange(t); }, 400);
+  }).subscribe((st) => {
+    // After a dropped connection comes back, refresh once in case a change was missed.
+    if (st === 'SUBSCRIBED') { if (adminSubscribedOnce) applyAdminChange(['*']); adminSubscribedOnce = true; }
+  });
+}
 /** Blocks in sung order (repeats included) for one language. */
 export function hymnBlocks(h, lang) {
   const secs = (h.sections || []).filter((s) => s.language === lang);

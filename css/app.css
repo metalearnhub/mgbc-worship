@@ -242,3 +242,9 @@ h1, h2, .t1, .t2, .snip, .badge, .lyrics, .sec-h, .live-strip .grow { overflow-w
 .block { max-width: calc(100% + 28px); }
 img, canvas, svg { max-width: 100%; height: auto; }
 .icon-btn svg { height: 24px; }
+
+/* New version ready (team screens only; other screens update by themselves) */
+.update-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 60;
+  background: var(--gold, #d6a531); color: #1a120a; border: 0; border-radius: 999px; padding: 12px 20px; font: inherit; font-weight: 700;
+  box-shadow: 0 6px 24px rgba(0,0,0,.35); cursor: pointer; max-width: calc(100vw - 32px); }
+body.screen-mode .update-pill { display: none; }

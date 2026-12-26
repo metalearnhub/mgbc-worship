@@ -4,7 +4,7 @@ import {
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet,
-} from './core.js?v=13';
+} from './core.js?v=14';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -226,11 +226,12 @@ export async function viewLive(main) {
   };
   await draw();
   const off = onSnapshot(() => { if (location.hash.startsWith('#/live')) draw(); });
+  const onAdmin = () => draw(); document.addEventListener('admin-changed', onAdmin);
   // Any scroll the user starts themselves stops following.
   const stop = (e) => { if (e.type === 'touchmove' && e.touches && e.touches.length > 1) return; if (live.following) { live.following = false; document.dispatchEvent(new CustomEvent('follow')); } };
   window.addEventListener('wheel', stop, { passive: true });
   window.addEventListener('touchmove', stop, { passive: true });
-  return () => { off(); window.removeEventListener('wheel', stop); window.removeEventListener('touchmove', stop); };
+  return () => { off(); document.removeEventListener('admin-changed', onAdmin); window.removeEventListener('wheel', stop); window.removeEventListener('touchmove', stop); };
 }
 function highlight(L, first) {
   $$('#lyrics .block').forEach((b) => {

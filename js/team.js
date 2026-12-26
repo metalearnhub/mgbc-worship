@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=13';
+} from './core.js?v=14';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -135,21 +135,55 @@ export async function viewLeader(main, q) {
   const isAdmin = hasRole('admin');
   const leaderName = () => forUser === '__typed' ? typedName.trim() : (((team.find((m) => m.user_id === forUser) || {}).display_name) || auth.me.display_name || '');
 
+  const picksFrom = (snap) => {
+    const p = {};
+    for (const s of data.lsec.filter((x) => x.active)) {
+      const items = ((snap && snap.items) || []).filter((i) => i.section_key === s.key).sort((a, b) => a.position - b.position);
+      p[s.key] = items.map((i) => ({ hymn_id: i.hymn_id, title_en: i.title_en, title_tl: i.title_tl, title: i.title, numbers: i.numbers || {}, languages: i.languages || [], language: i.language || 'en', kind: i.kind, scripture_ref: i.scripture_ref }));
+    }
+    return p;
+  };
+  const sig = (p) => JSON.stringify(Object.keys(p).sort().map((k) => [k, (p[k] || []).map((x) => (x.hymn_id || x.scripture_ref || '') + ':' + (x.language || ''))]));
+  let topic = null;
+  const watchDay = (snap) => {
+    const sl = snap && snap.service && snap.service.slug; const t = sl ? 'wh-live-' + sl : null;
+    if (t === topic) return; if (topic) unsubscribe(topic); topic = t; if (topic) subscribe(topic, 'slug');
+  };
   const load = async () => {
     main.innerHTML = spinner;
     const { data: snap } = await sb.rpc('wh_team_snapshot', { p_date: date });
-    loaded = snap; pick = {}; sent = false;
-    for (const s of data.lsec.filter((x) => x.active)) {
-      const items = ((snap && snap.items) || []).filter((i) => i.section_key === s.key).sort((a, b) => a.position - b.position);
-      pick[s.key] = items.map((i) => ({ hymn_id: i.hymn_id, title_en: i.title_en, title_tl: i.title_tl, title: i.title, numbers: i.numbers || {}, languages: i.languages || [], language: i.language || 'en', kind: i.kind, scripture_ref: i.scripture_ref }));
-    }
+    loaded = snap; pick = picksFrom(snap); sent = false; watchDay(snap);
     draw();
   };
+  // Changes from the admin or the other leader show here without a reload.
+  // Hymns this leader has picked but not sent yet are kept.
+  let redrawPending = false;
+  const typingHere = () => { const a = document.activeElement; return a && main.contains(a) && a.matches('input,textarea,select'); };
+  const redraw = () => { if (!main.isConnected) return; if (typingHere()) { redrawPending = true; return; } redrawPending = false; draw(); };
+  const adopt = (snap) => {
+    if (!snap) return;
+    const untouched = sig(pick) === sig(picksFrom(loaded));
+    loaded = snap; if (untouched) pick = picksFrom(snap);
+    redraw();
+  };
+  const onAdmin = async () => {
+    if (isAdmin) { const { data: d } = await sb.rpc('wh_admin_team'); if (d) team = d.team.filter((m) => !m.test && (m.roles || []).some((r) => r === 'leader' || r === 'admin')); }
+    else if (auth.me) team = [{ user_id: auth.me.user_id, display_name: auth.me.display_name || auth.me.email }];
+    if (!auth.me || !hasRole('leader', 'admin')) { go('#/leader'); return; }
+    if (!part) return redraw();
+    const { data: snap } = await sb.rpc('wh_team_snapshot', { p_date: date });
+    adopt(snap); watchDay(snap);
+  };
+  document.addEventListener('admin-changed', onAdmin);
+  const offSnap = onSnapshot((s) => { if (topic && s.service && topic === 'wh-live-' + s.service.slug) adopt({ ...s, service_id: loaded && loaded.service_id }); });
+  const onBlur = () => setTimeout(() => { if (redrawPending && !typingHere()) redraw(); }, 50);
+  main.addEventListener('focusout', onBlur);
   const secStatus = (key) => loaded && (loaded.sections || []).find((x) => x.key === key);
   const partLabel = (p) => p === 'pm' ? T('Afternoon (PM)', 'Hapon (PM)') : T('Morning (AM)', 'Umaga (AM)');
   const partSub = (p) => data.lsec.filter((s) => s.active && sectionPart(s.key) === p).map((s) => prefs.lang === 'tl' ? s.label_tl || s.label_en : s.label_en).join(' + ');
 
   const draw = () => {
+    if (!main.isConnected) return; // an older copy of this screen
     if (!part) {
       main.innerHTML = `<h1>${T('Pick the line-up', 'Pumili ng line-up')}</h1>
         <p class="muted">${T('Which part are you leading?', 'Aling bahagi ang pangungunahan mo?')}</p>
@@ -301,6 +335,7 @@ export async function viewLeader(main, q) {
   };
 
   if (part) await load(); else draw();
+  return () => { document.removeEventListener('admin-changed', onAdmin); offSnap(); main.removeEventListener('focusout', onBlur); if (topic) unsubscribe(topic); };
 }
 
 /* Draw the branded line-up image (PNG blob). */
@@ -496,9 +531,12 @@ export async function viewPresent(main, q) {
   await loadSettings().catch(() => {});
   await load();
   const off = onSnapshot(async (s) => { if (slug && s.service.slug === slug && !busy) { const prev = curItem() && curItem().hymn_id; snap = { ...s, service_id: sid }; if ((curItem() && curItem().hymn_id) !== prev) await ensureHymn(); draw(); } });
+  // Admin edits (names, hymn words, numbers, times) show here without a reload.
+  const onAdmin = () => { if (!busy) load(); };
+  document.addEventListener('admin-changed', onAdmin);
   const key = (e) => { if (e.target.closest('input,textarea,select')) return; if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); $('#next') && $('#next').click(); } if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); $('#prev') && $('#prev').click(); } };
   document.addEventListener('keydown', key);
-  return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); };
+  return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); document.removeEventListener('admin-changed', onAdmin); };
 }
 
 /* ================= PROJECTOR SCREEN =================
@@ -540,12 +578,12 @@ export async function viewScreen(main, slug) {
   const full = () => { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {}); };
   main.addEventListener('click', full);
   watchSettings(); await loadSettings().catch(() => {});
-  const onSet = () => draw(); document.addEventListener('settings', onSet);
+  const onSet = () => draw(); document.addEventListener('settings', onSet); document.addEventListener('admin-changed', onSet);
   await draw();
   const off = onSnapshot((s) => { if (s.service.slug === slug) { snap = s; draw(); } });
   window.addEventListener('resize', fit);
   document.addEventListener('fullscreenchange', fit);
-  return () => { off(); unsubscribe(topic); main.removeEventListener('click', full); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fit); document.removeEventListener('settings', onSet); };
+  return () => { off(); unsubscribe(topic); main.removeEventListener('click', full); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fit); document.removeEventListener('settings', onSet); document.removeEventListener('admin-changed', onSet); };
 }
 function numText(numbers, lang) { const m = mainNum(numbers, lang); return m ? `${m.book === 'church' ? '#' : bookShort(m.book) + ' '}${m.n}` : ''; }
 
