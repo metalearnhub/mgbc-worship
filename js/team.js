@@ -90,7 +90,7 @@ export async function viewSignin(main, q) {
           const { data: d, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: appUrl() + '#/signin' } });
           if (error) throw error;
           if (d.session) { await refreshMe(); draw(); }
-          else msg.innerHTML = `<span class="okmsg">${T('Check your email and tap the confirmation link. Then come back here and sign in.', 'Tingnan ang email mo at pindutin ang confirmation link. Pagkatapos, bumalik dito at mag-sign in.')}</span>`;
+          else msg.innerHTML = `<span class="okmsg">${T('Check your email and tap the confirmation link. If that link opens a page that does not load, that is fine: your account is confirmed. Come back here and sign in.', 'Tingnan ang email mo at pindutin ang confirmation link. Kung hindi bumukas nang maayos ang page, ayos lang: kumpirmado na ang account mo. Bumalik dito at mag-sign in.')}</span>`;
         }
       } catch (e) { msg.innerHTML = `<span class="err">${esc(friendlyAuth(e.message))}</span>`; }
       const g = $('#go'); if (g) g.disabled = false;
