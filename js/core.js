@@ -208,8 +208,11 @@ export async function getServiceSnapshot(slug) {
 }
 export function groupItems(snap) {
   const secs = (snap.sections || []).slice().sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-  return secs.map((sec) => ({ ...sec, items: (snap.items || []).filter((i) => i.section_key === sec.key).sort((a, b) => a.position - b.position) }))
-    .filter((g) => g.items.length);
+  const keys = new Set(secs.map((s) => s.key));
+  const groups = secs.map((sec) => ({ ...sec, items: (snap.items || []).filter((i) => i.section_key === sec.key).sort((a, b) => a.position - b.position) }));
+  const rest = (snap.items || []).filter((i) => !keys.has(i.section_key)).sort((a, b) => a.position - b.position);
+  if (rest.length) groups.push({ key: '_other', label: prefs.lang === 'tl' ? 'Line-up' : 'Line-up', items: rest });
+  return groups.filter((g) => g.items.length);
 }
 export function statusChip(st, lang = prefs.lang) {
   if (st === 'done') return `<span class="chip done">${lang === 'tl' ? '✓ Naawit na' : '✓ Sung'}</span>`;
