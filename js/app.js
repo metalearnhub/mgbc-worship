@@ -1,11 +1,11 @@
 // App shell: router, drawer, text size, theme, live bar and auto-open.
 import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
-  live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot,
-} from './core.js';
-window.mgbcDebug = { live, acceptSnapshot };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js';
+  live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
+} from './core.js?v=12';
+window.mgbcDebug = { live, acceptSnapshot, data };
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=12';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=12';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');
@@ -78,8 +78,23 @@ function renderTeamNav() {
 }
 
 /* ---------- text size, theme ---------- */
-$('#smallerBtn').onclick = () => { setScale(prefs.scale - 0.1); toast(`${T('Text', 'Letra')} ${Math.round(prefs.scale * 100)}%`, 900); };
-$('#biggerBtn').onclick = () => { setScale(prefs.scale + 0.1); toast(`${T('Text', 'Letra')} ${Math.round(prefs.scale * 100)}%`, 900); };
+// Keep the line being read in the same place when the text size or the screen changes.
+const ANCHORS = '.block, .item, .card, h1, h2, .lyrics .ln';
+function findAnchor() {
+  const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')) || 56;
+  for (const el of document.querySelectorAll('#main ' + ANCHORS.split(', ').join(', #main '))) {
+    const r = el.getBoundingClientRect(); if (r.bottom > top + 4 && r.height) return { el, off: r.top };
+  }
+  return null;
+}
+function restoreAnchor(a) { if (a && a.el.isConnected) window.scrollBy(0, a.el.getBoundingClientRect().top - a.off); }
+function withAnchor(fn) { const a = findAnchor(); fn(); requestAnimationFrame(() => restoreAnchor(a)); }
+let lastAnchor = null, scrollT;
+window.addEventListener('scroll', () => { clearTimeout(scrollT); scrollT = setTimeout(() => { lastAnchor = findAnchor(); }, 120); }, { passive: true });
+let resizeT;
+window.addEventListener('resize', () => { const a = lastAnchor || findAnchor(); clearTimeout(resizeT); resizeT = setTimeout(() => { restoreAnchor(a); if (window.visualViewport && window.visualViewport.scale !== 1) document.documentElement.style.zoom = ''; }, 80); });
+$('#smallerBtn').onclick = () => { withAnchor(() => setScale(prefs.scale - 0.1)); toast(`${T('Text', 'Letra')} ${Math.round(prefs.scale * 100)}%`, 900); };
+$('#biggerBtn').onclick = () => { withAnchor(() => setScale(prefs.scale + 0.1)); toast(`${T('Text', 'Letra')} ${Math.round(prefs.scale * 100)}%`, 900); };
 $('#themeBtn').onclick = () => {
   const cur = document.documentElement.dataset.theme; prefs.theme = cur === 'dark' ? 'light' : 'dark'; savePrefs(); applyTheme();
 };

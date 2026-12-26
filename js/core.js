@@ -56,7 +56,7 @@ export function setScale(v, save = true) {
 }
 
 /* ---------- hymnbooks and hymn index ---------- */
-export const data = { books: [], index: [], indexById: new Map(), lsec: [] };
+export const data = { books: [], index: [], indexById: new Map(), lsec: [], screen: { theme: 'dark', title: false, labels: false } };
 export async function loadBasics() {
   const cached = safeJSON(localStorage.getItem('mgbc.index'), null);
   if (cached) useIndex(cached);
@@ -160,6 +160,24 @@ export function tagalogCredit(h) {
   if (tr) return `Salin sa Tagalog: ${tr}`;
   if (h.numbers && h.numbers.himnaryong_filipino) return 'Salin sa Tagalog: Himnaryong Filipino, Ptr. Romy Endaya, Grace Reformed Baptist Church of Calauag, Quezon';
   return '';
+}
+
+/* ---------- shared settings (projector look) ---------- */
+export async function loadSettings() {
+  const { data: rows } = await sb.from('wh_settings').select('key,value');
+  for (const r of rows || []) data[r.key] = r.value;
+  document.dispatchEvent(new CustomEvent('settings'));
+}
+export function watchSettings() {
+  sb.channel('wh-settings').on('broadcast', { event: 'settings' }, ({ payload }) => {
+    if (payload && payload.key) { data[payload.key] = payload.value; document.dispatchEvent(new CustomEvent('settings')); }
+  }).subscribe((st) => { if (st === 'SUBSCRIBED') loadSettings(); });
+}
+export async function saveSetting(key, value) {
+  data[key] = value;
+  const { error } = await sb.from('wh_settings').upsert({ key, value, updated_at: new Date().toISOString() });
+  document.dispatchEvent(new CustomEvent('settings'));
+  return error;
 }
 
 /* ---------- auth / team ---------- */

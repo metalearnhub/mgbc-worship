@@ -3,8 +3,8 @@ import {
   sb, $, $$, esc, debounce, toast, go, fmtDate, fmtTime, manilaToday, addDays, weekday, prefs, data, bookShort, bookName,
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
-  loadBasics, isLiveSnap,
-} from './core.js';
+  loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
+} from './core.js?v=12';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -400,9 +400,14 @@ export async function viewPresent(main, q) {
 
   const draw = () => {
     const days = [manilaToday(), ...[1, 2, 3, 4, 5, 6, 7].map((n) => addDays(manilaToday(), n))].filter((d, i) => i === 0 || weekday(d) === 0);
-    const head = `<div class="row wrap"><h1 class="grow">${T('Present', 'Mag-present')}</h1>${slug ? `<a class="btn sm" target="_blank" href="#/screen/${encodeURIComponent(slug)}">🖥 ${T('Projector screen', 'Screen sa projector')}</a>` : ''}</div>
+    const head = `<div class="row wrap"><h1 class="grow">${T('Present', 'Mag-present')}</h1></div>
       <div class="row wrap" style="gap:8px">${days.map((d) => `<button class="btn sm" data-d="${d}" ${d === date ? 'style="border:2px solid var(--gold-fill)"' : ''}>${esc(d === manilaToday() ? T('Today', 'Ngayon') : fmtDate(d).replace(/, \d{4}$/, ''))}</button>`).join('')}
       <label class="btn sm datepick">📅 ${T('Other date', 'Ibang petsa')}<input type="date" id="pd" value="${date}" aria-label="${T('Other date', 'Ibang petsa')}"></label></div>
+      <div class="card" id="projCard"><div class="row wrap"><b class="grow">🖥 ${T('Projector screen', 'Projector screen')}</b>${slug ? `<a class="btn sm" target="_blank" href="#/screen/${encodeURIComponent(slug)}">${T('Open', 'Buksan')}</a>` : ''}</div>
+        <div class="seg" role="group" style="margin-top:8px" aria-label="${T('Projector theme', 'Tema ng projector')}">${[['dark', T('Dark screen', 'Madilim')], ['light', T('Light screen', 'Maliwanag')]].map(([k, v]) => `<button data-st="${k}" aria-pressed="${(data.screen.theme || 'dark') === k}">${v}</button>`).join('')}</div>
+        <div class="checks" style="margin-top:8px"><label><input type="checkbox" data-so="title" ${data.screen.title ? 'checked' : ''}> ${T('Show hymn title', 'Ipakita ang pamagat')}</label>
+          <label><input type="checkbox" data-so="labels" ${data.screen.labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label></div>
+        <p class="muted small" style="margin:6px 0 0">${T('Changes show on the projector right away.', 'Agad lalabas sa projector ang pagbabago.')}</p></div>
       <p class="t1" style="margin:10px 0 4px">${esc(fmtDate(date))}</p>`;
     if (!snap) { main.innerHTML = head + `<div class="card"><p>${T('No line-up has been sent for this day yet.', 'Wala pang naipadalang line-up para sa araw na ito.')}</p><a class="btn" href="#/leader?d=${date}">${T('Pick a line-up', 'Pumili ng line-up')}</a></div>`; bindHead(); return; }
     const st = snap.service.status, L = snap.live || {};
@@ -421,10 +426,7 @@ export async function viewPresent(main, q) {
           ${st === 'live' ? `<button class="btn danger" id="end">■ ${T('End service', 'Tapusin')}</button>` : ''}
           ${st === 'ended' ? `<button class="btn" id="reopen">${T('Reopen', 'Buksan muli')}</button>` : ''}
         </div>
-        <div class="f">${T('On the projector screen', 'Sa projector screen')}</div>
-        <div class="checks"><label><input type="checkbox" data-so="title" ${(snap.service.screen_opts || {}).title ? 'checked' : ''}> ${T('Show hymn title', 'Ipakita ang pamagat')}</label>
-          <label><input type="checkbox" data-so="labels" ${(snap.service.screen_opts || {}).labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label></div>
-        <div class="seg" role="group" style="margin-top:8px" aria-label="${T('Projector theme', 'Tema ng projector')}">${[['dark', T('Dark screen', 'Madilim')], ['light', T('Light screen', 'Maliwanag')]].map(([k, v]) => `<button data-st="${k}" aria-pressed="${((snap.service.screen_opts || {}).theme || 'dark') === k}">${v}</button>`).join('')}</div></div>
+</div>
       ${it ? `<div class="card" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
         <div class="row wrap"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
           <div class="t1" style="font-size:1.15rem">${esc(it.kind === 'hymn' ? hymnTitle(it, lang) : (it.scripture_ref || it.title))}</div></div>
@@ -467,21 +469,21 @@ export async function viewPresent(main, q) {
       const { error } = await sb.from('wh_services').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', sid);
       if (error) return toast(error.message); load();
     };
-    const saveSo = async (patch) => {
-      const so = { ...(snap.service.screen_opts || {}), ...Object.fromEntries($$('[data-so]').map((x) => [x.dataset.so, x.checked])), ...patch };
-      snap.service.screen_opts = so;
-      const { error } = await sb.from('wh_services').update({ screen_opts: so }).eq('id', sid);
-      if (error) return toast(error.message); toast(T('Projector updated', 'Na-update ang projector'));
-    };
-    $$('[data-st]').forEach((b) => b.onclick = async () => { $$('[data-st]').forEach((x) => x.setAttribute('aria-pressed', x === b)); await saveSo({ theme: b.dataset.st }); });
-    $$('[data-so]').forEach((c) => c.onchange = async () => saveSo({}));
     const r1 = $('#reopen'); if (r1) r1.onclick = async () => { await sb.from('wh_services').update({ status: 'scheduled', ended_at: null }).eq('id', sid); load(); };
   };
   const bindHead = () => {
+    const saveSo = async (patch) => {
+      const v = { ...data.screen, ...Object.fromEntries($$('[data-so]').map((x) => [x.dataset.so, x.checked])), ...patch };
+      const err = await saveSetting('screen', v);
+      toast(err ? err.message : T('Projector updated', 'Na-update ang projector'));
+    };
+    $$('[data-st]').forEach((b) => b.onclick = () => { $$('[data-st]').forEach((x) => x.setAttribute('aria-pressed', x === b)); saveSo({ theme: b.dataset.st }); });
+    $$('[data-so]').forEach((c) => c.onchange = () => saveSo({}));
     $$('[data-d]').forEach((b) => b.onclick = () => { date = b.dataset.d; main.innerHTML = spinner; load(); });
     const pd = $('#pd'); if (pd) pd.onchange = (e) => { if (e.target.value) { date = e.target.value; main.innerHTML = spinner; load(); } };
   };
   main.innerHTML = spinner;
+  await loadSettings().catch(() => {});
   await load();
   const off = onSnapshot(async (s) => { if (slug && s.service.slug === slug && !busy) { const prev = curItem() && curItem().hymn_id; snap = { ...s, service_id: sid }; if ((curItem() && curItem().hymn_id) !== prev) await ensureHymn(); draw(); } });
   const key = (e) => { if (e.target.closest('input,textarea,select')) return; if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); $('#next') && $('#next').click(); } if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); $('#prev') && $('#prev').click(); } };
@@ -500,7 +502,7 @@ export async function viewScreen(main, slug) {
     const L = (snap && snap.live) || {};
     const it = snap && (snap.items || []).find((i) => i.id === L.item_id);
     let inner = '', title = '';
-    const opts = (snap && snap.service && snap.service.screen_opts) || {};
+    const opts = data.screen || {};
     if (it && !L.blank && snap.service.status !== 'ended') {
       if (it.kind === 'hymn' && it.hymn_id) {
         const h = await getHymn(it.hymn_id).catch(() => null);
@@ -527,11 +529,13 @@ export async function viewScreen(main, slug) {
   };
   const full = () => { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {}); };
   main.addEventListener('click', full);
+  watchSettings(); await loadSettings().catch(() => {});
+  const onSet = () => draw(); document.addEventListener('settings', onSet);
   await draw();
   const off = onSnapshot((s) => { if (s.service.slug === slug) { snap = s; draw(); } });
   window.addEventListener('resize', fit);
   document.addEventListener('fullscreenchange', fit);
-  return () => { off(); unsubscribe(topic); main.removeEventListener('click', full); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fit); };
+  return () => { off(); unsubscribe(topic); main.removeEventListener('click', full); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fit); document.removeEventListener('settings', onSet); };
 }
 function numText(numbers, lang) { const m = mainNum(numbers, lang); return m ? `${m.book === 'church' ? '#' : bookShort(m.book) + ' '}${m.n}` : ''; }
 
