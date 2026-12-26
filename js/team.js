@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=14';
+} from './core.js?v=15';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -133,6 +133,15 @@ export async function viewLeader(main, q) {
   if (hasRole('admin')) { const { data: d } = await sb.rpc('wh_admin_team'); if (d) team = d.team.filter((m) => !m.test && (m.roles || []).some((r) => r === 'leader' || r === 'admin')); }
   let forUser = auth.me.user_id; let typedName = '';
   const isAdmin = hasRole('admin');
+  // Each part keeps the name of whoever sent it (AM can be Jerome, PM Dijae).
+  let leaderChanged = false;
+  const savedLeader = () => partSecs().map((s) => (loaded && (loaded.sections || []).find((x) => x.key === s.key))).find((x) => x && x.status === 'submitted' && x.leader_name);
+  const syncLeader = () => {
+    leaderChanged = false; typedName = ''; forUser = auth.me.user_id;
+    const st = savedLeader(); if (!st || !isAdmin) return;
+    const m = !st.leader_typed && team.find((t) => t.display_name === st.leader_name);
+    if (m) forUser = m.user_id; else { forUser = '__typed'; typedName = st.leader_name; }
+  };
   const leaderName = () => forUser === '__typed' ? typedName.trim() : (((team.find((m) => m.user_id === forUser) || {}).display_name) || auth.me.display_name || '');
 
   const picksFrom = (snap) => {
@@ -152,7 +161,7 @@ export async function viewLeader(main, q) {
   const load = async () => {
     main.innerHTML = spinner;
     const { data: snap } = await sb.rpc('wh_team_snapshot', { p_date: date });
-    loaded = snap; pick = picksFrom(snap); sent = false; watchDay(snap);
+    loaded = snap; pick = picksFrom(snap); sent = false; watchDay(snap); syncLeader();
     draw();
   };
   // Changes from the admin or the other leader show here without a reload.
@@ -164,6 +173,7 @@ export async function viewLeader(main, q) {
     if (!snap) return;
     const untouched = sig(pick) === sig(picksFrom(loaded));
     loaded = snap; if (untouched) pick = picksFrom(snap);
+    if (!leaderChanged) syncLeader();
     redraw();
   };
   const onAdmin = async () => {
@@ -225,11 +235,11 @@ export async function viewLeader(main, q) {
       <button class="btn primary wide" id="submit" style="min-height:58px;font-size:1.1rem">${T('Submit', 'Ipadala')} ${esc(partLabel(part))}</button>
       <p id="smsg"></p><div id="shareOut"></div>`;
 
-    $$('[data-part]').forEach((b) => b.onclick = () => { part = b.dataset.part; localStorage.setItem('mgbc.part', part); draw(); });
+    $$('[data-part]').forEach((b) => b.onclick = () => { part = b.dataset.part; localStorage.setItem('mgbc.part', part); sent = false; syncLeader(); draw(); });
     $$('[data-d]').forEach((b) => b.onclick = () => { date = b.dataset.d; load(); });
     $('#od').onchange = (e) => { if (e.target.value) { date = e.target.value; load(); } };
-    const fu = $('#fu'); if (fu) fu.onchange = (e) => { forUser = e.target.value; sent = false; draw(); const t = $('#tn'); t && t.focus(); };
-    const tn = $('#tn'); if (tn) tn.oninput = (e) => { typedName = e.target.value; sent = false; };
+    const fu = $('#fu'); if (fu) fu.onchange = (e) => { forUser = e.target.value; leaderChanged = true; sent = false; draw(); const t = $('#tn'); t && t.focus(); };
+    const tn = $('#tn'); if (tn) tn.oninput = (e) => { typedName = e.target.value; leaderChanged = true; sent = false; };
     $$('[data-sec]').forEach((card) => {
       const key = card.dataset.sec; const list = pick[key];
       $$('[data-rm]', card).forEach((b) => b.onclick = () => { list.splice(+b.dataset.rm, 1); sent = false; draw(); });
@@ -296,7 +306,8 @@ export async function viewLeader(main, q) {
       service: { service_date: date, slug: loaded && loaded.service && loaded.service.slug },
       sections: secs.map((s) => {
         const x = sv.find((y) => y.key === s.key) || {};
-        return { key: s.key, label: s.label_en, position: s.position, starts_at: x.starts_at || `${date}T${(s.default_start || '09:00').slice(0, 5)}:00+08:00`, leader_name: leaderName() };
+        const same = x.status === 'submitted' && x.leader_name && !leaderChanged && sig({ k: pick[s.key] || [] }) === sig({ k: picksFrom(loaded)[s.key] || [] });
+        return { key: s.key, label: s.label_en, position: s.position, starts_at: x.starts_at || `${date}T${(s.default_start || '09:00').slice(0, 5)}:00+08:00`, leader_name: same ? x.leader_name : leaderName() };
       }),
       items: secs.flatMap((s) => pick[s.key].map((it, n) => ({ ...it, section_key: s.key, position: s.position * 100 + n + 1 }))),
     };
