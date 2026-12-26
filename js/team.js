@@ -34,6 +34,7 @@ export async function viewSignin(main, q) {
       const roles = me.roles || [];
       main.innerHTML = `<h1>${T('My account', 'Aking account')}</h1>
         <div class="card"><div class="t1">${esc(me.display_name || me.email || '')}</div><div class="muted small">${esc(me.email || '')}</div>
+        ${roles.length ? `<div class="muted small" style="margin-top:4px">${roles.includes('admin') ? T('Change names in Admin › Team.', 'Palitan ang pangalan sa Admin › Team.') : T('Your name on line-ups is set by the admin.', 'Ang admin ang nag-aayos ng pangalan mo sa line-up.')}</div>` : ''}
         <div class="badges" style="margin-top:8px">${roles.map((r) => `<span class="badge gold">${esc(roleName(r))}</span>`).join('') || `<span class="badge">${T('Not on the team yet', 'Wala pa sa team')}</span>`}</div></div>
         ${roles.length ? `<div class="tiles">
           ${roles.includes('leader') || roles.includes('admin') ? `<a class="tile" href="#/leader"><i>✎</i><b>${T('Pick a line-up', 'Pumili ng line-up')}</b><span>${T('Worship leader', 'Worship leader')}</span></a>` : ''}
@@ -124,8 +125,14 @@ export async function viewLeader(main, q) {
   let part = q.get('p') || localStorage.getItem('mgbc.part') || '';
   const partSecs = () => data.lsec.filter((s) => s.active && sectionPart(s.key) === part);
   let date = q.get('d') || nextSundays(1)[0];
-  let pick = {}; let leaderName = auth.me.display_name || ''; let dateLang = prefs.lang;
+  await refreshMe();
+  let pick = {}; let dateLang = prefs.lang;
   let loaded = null; let sent = false;
+  // The leader's name comes from the team list. The admin can submit for another team member.
+  let team = [{ user_id: auth.me.user_id, display_name: auth.me.display_name || auth.me.email }];
+  if (hasRole('admin')) { const { data: d } = await sb.rpc('wh_admin_team'); if (d) team = d.team.filter((m) => !m.test && (m.roles || []).some((r) => r === 'leader' || r === 'admin')); }
+  let forUser = auth.me.user_id;
+  const leaderName = () => ((team.find((m) => m.user_id === forUser) || {}).display_name) || auth.me.display_name || '';
 
   const load = async () => {
     main.innerHTML = spinner;
@@ -160,7 +167,11 @@ export async function viewLeader(main, q) {
         <label class="btn sm datepick" style="margin-top:10px">📅 ${T('Choose another date', 'Pumili ng ibang petsa')}<input id="od" type="date" value="${date}" aria-label="${T('Choose another date', 'Pumili ng ibang petsa')}"></label>
         <p class="t1" style="margin:12px 0 0">${esc(partLabel(part))} · ${esc(fmtDate(date))}</p>
       </div>
-      <label class="f" for="ln">${T('Worship leader name', 'Pangalan ng worship leader')}</label><input id="ln" type="text" value="${esc(leaderName)}">
+      <div class="card"><div class="muted small">${T('Worship leader', 'Worship leader')}</div>
+        ${team.length > 1 ? `<label class="sr-only" for="fu">${T('Submitting for', 'Ipinapadala para kay')}</label><select id="fu">${team.map((m) => `<option value="${esc(m.user_id)}" ${m.user_id === forUser ? 'selected' : ''}>${esc(m.display_name)}${m.user_id === auth.me.user_id ? ' ' + T('(me)', '(ako)') : ''}</option>`).join('')}</select>
+          <p class="muted small" style="margin:6px 0 0">${T('As admin you can send a line-up for another worship leader.', 'Bilang admin, puwede kang magpadala para sa ibang worship leader.')}</p>`
+        : `<div class="t1" style="font-size:1.1rem">${esc(leaderName())}</div>`}
+        <p class="muted small" style="margin:6px 0 0">${T('This name shows on the line-up, the presenter screen and the image. The admin sets it in Admin › Team.', 'Ito ang pangalang lalabas sa line-up, presenter at larawan. Ang admin ang nag-aayos nito sa Admin › Team.')}</p></div>
       ${secs.map((s) => {
         const list = pick[s.key] || []; const st = secStatus(s.key);
         const rule = s.min_hymns === s.max_hymns ? `${s.min_hymns}` : `${s.min_hymns}–${s.max_hymns}`;
@@ -181,7 +192,7 @@ export async function viewLeader(main, q) {
     $$('[data-part]').forEach((b) => b.onclick = () => { part = b.dataset.part; localStorage.setItem('mgbc.part', part); draw(); });
     $$('[data-d]').forEach((b) => b.onclick = () => { date = b.dataset.d; load(); });
     $('#od').onchange = (e) => { if (e.target.value) { date = e.target.value; load(); } };
-    $('#ln').oninput = (e) => { leaderName = e.target.value; };
+    const fu = $('#fu'); if (fu) fu.onchange = (e) => { forUser = e.target.value; sent = false; draw(); };
     $$('[data-sec]').forEach((card) => {
       const key = card.dataset.sec; const list = pick[key];
       $$('[data-rm]', card).forEach((b) => b.onclick = () => { list.splice(+b.dataset.rm, 1); sent = false; draw(); });
@@ -226,7 +237,7 @@ export async function viewLeader(main, q) {
           hymn_id: it.hymn_id, title: hymnTitle(it, it.language), language: it.language,
           ref_text: [(mainNum(it.numbers, it.language) || {}).n, hymnTitle(it, it.language)].filter(Boolean).join(' '),
         });
-        const { data: d, error } = await sb.rpc('wh_submit_lineup', { p_date: date, p_section: s.key, p_items: items, p_leader_name: leaderName || null, p_note: null });
+        const { data: d, error } = await sb.rpc('wh_submit_lineup', { p_date: date, p_section: s.key, p_items: items, p_leader_name: null, p_note: null, p_for_user: forUser !== auth.me.user_id ? forUser : null });
         if (error) throw error; snap = d;
       }
     } catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; $('#submit').disabled = false; return; }
@@ -244,7 +255,7 @@ export async function viewLeader(main, q) {
       service: { service_date: date, slug: loaded && loaded.service && loaded.service.slug },
       sections: secs.map((s) => {
         const x = sv.find((y) => y.key === s.key) || {};
-        return { key: s.key, label: s.label_en, position: s.position, starts_at: x.starts_at || `${date}T${(s.default_start || '09:00').slice(0, 5)}:00+08:00`, leader_name: leaderName || x.leader_name };
+        return { key: s.key, label: s.label_en, position: s.position, starts_at: x.starts_at || `${date}T${(s.default_start || '09:00').slice(0, 5)}:00+08:00`, leader_name: leaderName() };
       }),
       items: secs.flatMap((s) => pick[s.key].map((it, n) => ({ ...it, section_key: s.key, position: s.position * 100 + n + 1 }))),
     };
