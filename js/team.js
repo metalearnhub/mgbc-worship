@@ -43,13 +43,13 @@ export async function viewSignin(main, q) {
         ${!roles.length ? (me.no_admin_yet ? `<div class="card"><p class="t1">${T('Set up the app', 'I-set up ang app')}</p>
             <p class="muted">${T('No admin yet. If this is the church owner’s account, become the admin now.', 'Wala pang admin. Kung ito ang account ng may-ari, maging admin ngayon.')}</p>
             <label class="f" for="nm">${T('Your name', 'Pangalan mo')}</label><input id="nm" type="text" value="${esc(me.display_name || '')}">
-            <button class="btn primary block" style="margin-top:12px" id="claim">${T('Become the admin', 'Maging admin')}</button><p id="cmsg"></p></div>` : '')
+            <button class="btn primary wide" style="margin-top:12px" id="claim">${T('Become the admin', 'Maging admin')}</button><p id="cmsg"></p></div>` : '')
           + `<div class="card"><p class="t1">${me.requested ? T('Your request was sent.', 'Naipadala na ang hiling mo.') : T('Ask to join the worship team', 'Humiling na sumali sa worship team')}</p>
             <p class="muted small">${T('The admin adds you as a worship leader or presenter.', 'Idadagdag ka ng admin bilang worship leader o presenter.')}</p>
             <label class="f" for="rn">${T('Your name', 'Pangalan mo')}</label><input id="rn" type="text" value="${esc(me.display_name || '')}">
             <div class="checks" style="margin-top:10px"><label><input type="checkbox" value="leader" checked> ${T('Worship leader', 'Worship leader')}</label><label><input type="checkbox" value="presenter"> ${T('Presenter', 'Presenter')}</label></div>
-            <button class="btn block" style="margin-top:12px" id="req">${me.requested ? T('Update my request', 'I-update ang hiling') : T('Send request', 'Ipadala')}</button></div>` : ''}
-        <button class="btn block danger" id="out">${T('Sign out', 'Mag-sign out')}</button>`;
+            <button class="btn wide" style="margin-top:12px" id="req">${me.requested ? T('Update my request', 'I-update ang hiling') : T('Send request', 'Ipadala')}</button></div>` : ''}
+        <button class="btn wide danger" id="out">${T('Sign out', 'Mag-sign out')}</button>`;
       $('#out').onclick = async () => { await sb.auth.signOut(); await refreshMe(); draw(); };
       const c = $('#claim'); if (c) c.onclick = async () => {
         const { error } = await sb.rpc('wh_claim_admin', { p_name: $('#nm').value });
@@ -70,7 +70,7 @@ export async function viewSignin(main, q) {
         <div class="seg" role="group" style="margin-bottom:6px"><button id="tIn" aria-pressed="true">${T('Sign in', 'Mag-sign in')}</button><button id="tUp" aria-pressed="false">${T('New account', 'Bagong account')}</button></div>
         <label class="f" for="em">Email</label><input id="em" type="email" autocomplete="email" inputmode="email">
         <label class="f" for="pw">${T('Password', 'Password')}</label><input id="pw" type="password" autocomplete="current-password" minlength="6">
-        <button class="btn primary block" style="margin-top:14px" id="go">${T('Sign in', 'Mag-sign in')}</button>
+        <button class="btn primary wide" style="margin-top:14px" id="go">${T('Sign in', 'Mag-sign in')}</button>
         <p id="msg" class="small"></p>
       </div>`;
     let mode = 'in';
@@ -155,7 +155,7 @@ export async function viewLeader(main, q) {
           ${list.length < s.max_hymns ? `<div class="search" style="margin-top:8px"><input type="search" data-q placeholder="${T('Add: hymn number or words', 'Magdagdag: numero o salita')}" style="padding-left:14px;font-size:1rem;min-height:50px"></div><div data-r></div>` : ''}
         </div>`;
       }).join('')}
-      <button class="btn primary block" id="submit" style="min-height:58px;font-size:1.1rem">${T('Submit line-up', 'Ipadala ang line-up')}</button>
+      <button class="btn primary wide" id="submit" style="min-height:58px;font-size:1.1rem">${T('Submit line-up', 'Ipadala ang line-up')}</button>
       <p id="smsg"></p><div id="imgOut"></div>`;
 
     $$('[data-d]').forEach((b) => b.onclick = () => { date = b.dataset.d; load(); });
@@ -610,7 +610,7 @@ async function adminHymns(ap, id) {
       <p class="muted small">${T('Start each part with [v1], [v2]… for verses or [c1] for the chorus. Leave a blank line between parts. Optional first line “Order: v1 c1 v2 c1” sets the sung order.', 'Simulan ang bawat bahagi sa [v1], [v2]… para sa talata o [c1] para sa koro. Mag-iwan ng blangkong linya sa pagitan. Ang “Order: v1 c1 v2 c1” sa unang linya ay ang ayos ng pag-awit.')}</p>
       <label class="f" for="ly_en">English</label><textarea id="ly_en">${esc(lyricsToText(h, 'en'))}</textarea>
       <label class="f" for="ly_tl">Tagalog</label><textarea id="ly_tl">${esc(lyricsToText(h, 'tl'))}</textarea></div>
-    <button class="btn primary block" id="sv">${T('Save hymn', 'I-save ang himno')}</button><p id="svm"></p>`;
+    <button class="btn primary wide" id="sv">${T('Save hymn', 'I-save ang himno')}</button><p id="svm"></p>`;
   $('#sv', ap).onclick = async () => {
     const p = { id: isNew ? null : h.id };
     for (const i of $$('[data-f]', ap)) p[i.dataset.f] = i.value;

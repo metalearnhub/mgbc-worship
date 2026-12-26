@@ -80,7 +80,7 @@ h2 { font-size: 1.1rem; margin: 22px 0 10px; }
 .btn:hover { border-color: var(--gold); }
 .btn.primary { background: var(--gold-fill); border-color: var(--gold-fill); color: var(--on-gold); }
 .btn.danger { color: var(--live); }
-.btn.block { width: 100%; }
+.btn.wide { width: 100%; }
 .btn.sm { min-height: 40px; padding: 6px 12px; font-size: .9rem; }
 .btn:disabled { opacity: .5; cursor: default; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }

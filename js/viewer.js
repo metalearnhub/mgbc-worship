@@ -253,7 +253,7 @@ export async function viewService(main, slug) {
     const st = snap.service.status;
     const pill = isLiveSnap(snap) ? '<span class="status-pill live">LIVE</span>' : st === 'ended' ? `<span class="status-pill">${T('Done', 'Tapos na')}</span>` : '';
     main.innerHTML = `<div class="row wrap"><h1 class="grow">${esc(fmtDate(snap.service.service_date))}</h1>${pill}</div>
-      ${isLiveSnap(snap) ? `<a class="btn primary block" href="#/live">${T('Follow the live service', 'Sumabay sa live na pagsamba')}</a>` : ''}
+      ${isLiveSnap(snap) ? `<a class="btn primary wide" href="#/live">${T('Follow the live service', 'Sumabay sa live na pagsamba')}</a>` : ''}
       <div class="card">${lineupList(snap, { liveLinks: isLiveSnap(snap) })}</div>`;
   };
   draw();
@@ -285,7 +285,7 @@ export function addToMine(entry) {
     <div class="list">${lists.map((l) => `<button class="item" data-id="${esc(l.id)}"><span class="num">${l.items.length}</span><div class="grow t1">${esc(l.name)}</div></button>`).join('')}</div>
     <label class="f" for="nl">${T('New line-up', 'Bagong line-up')}</label>
     <div class="row"><input id="nl" type="text" placeholder="${T('e.g. Family devotion', 'hal. Debosyon ng pamilya')}"><button class="btn primary" id="mk">${T('Add', 'Idagdag')}</button></div>
-    <button class="btn block" style="margin-top:14px" id="cx">${T('Cancel', 'Kanselahin')}</button>`, (s) => {
+    <button class="btn wide" style="margin-top:14px" id="cx">${T('Cancel', 'Kanselahin')}</button>`, (s) => {
     const put = (id) => { const L = myLists(); const l = L.find((x) => x.id === id); l.items.push(entry); saveMyLists(L); closeSheet(); toast(T('Added to ', 'Naidagdag sa ') + l.name); };
     $$('[data-id]', s).forEach((b) => b.onclick = () => put(b.dataset.id));
     $('#mk', s).onclick = () => { const name = $('#nl', s).value.trim() || T('My line-up', 'Aking line-up'); const L = myLists(); const id = newId(); L.push({ id, name, items: [] }); saveMyLists(L); put(id); };
