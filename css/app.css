@@ -228,3 +228,7 @@ body.screen-mode main { max-width: none; padding: 0; }
 
 .screen .s-amen { color: #ddb35c; font-weight: 800; }
 .block .ln.amen { color: var(--gold-ink); font-weight: 800; font-style: normal; margin-top: .2em; }
+
+.screen.light { background: #fbf6ea; color: #24180d; }
+.screen.light .s-title, .screen.light .s-text .lbl { color: #7d540b; }
+.screen.light .s-amen { color: #9a6a10; }

@@ -423,7 +423,8 @@ export async function viewPresent(main, q) {
         </div>
         <div class="f">${T('On the projector screen', 'Sa projector screen')}</div>
         <div class="checks"><label><input type="checkbox" data-so="title" ${(snap.service.screen_opts || {}).title ? 'checked' : ''}> ${T('Show hymn title', 'Ipakita ang pamagat')}</label>
-          <label><input type="checkbox" data-so="labels" ${(snap.service.screen_opts || {}).labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label></div></div>
+          <label><input type="checkbox" data-so="labels" ${(snap.service.screen_opts || {}).labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label></div>
+        <div class="seg" role="group" style="margin-top:8px" aria-label="${T('Projector theme', 'Tema ng projector')}">${[['dark', T('Dark screen', 'Madilim')], ['light', T('Light screen', 'Maliwanag')]].map(([k, v]) => `<button data-st="${k}" aria-pressed="${((snap.service.screen_opts || {}).theme || 'dark') === k}">${v}</button>`).join('')}</div></div>
       ${it ? `<div class="card" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
         <div class="row wrap"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
           <div class="t1" style="font-size:1.15rem">${esc(it.kind === 'hymn' ? hymnTitle(it, lang) : (it.scripture_ref || it.title))}</div></div>
@@ -466,11 +467,14 @@ export async function viewPresent(main, q) {
       const { error } = await sb.from('wh_services').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', sid);
       if (error) return toast(error.message); load();
     };
-    $$('[data-so]').forEach((c) => c.onchange = async () => {
-      const so = Object.fromEntries($$('[data-so]').map((x) => [x.dataset.so, x.checked]));
+    const saveSo = async (patch) => {
+      const so = { ...(snap.service.screen_opts || {}), ...Object.fromEntries($$('[data-so]').map((x) => [x.dataset.so, x.checked])), ...patch };
+      snap.service.screen_opts = so;
       const { error } = await sb.from('wh_services').update({ screen_opts: so }).eq('id', sid);
       if (error) return toast(error.message); toast(T('Projector updated', 'Na-update ang projector'));
-    });
+    };
+    $$('[data-st]').forEach((b) => b.onclick = async () => { $$('[data-st]').forEach((x) => x.setAttribute('aria-pressed', x === b)); await saveSo({ theme: b.dataset.st }); });
+    $$('[data-so]').forEach((c) => c.onchange = async () => saveSo({}));
     const r1 = $('#reopen'); if (r1) r1.onclick = async () => { await sb.from('wh_services').update({ status: 'scheduled', ended_at: null }).eq('id', sid); load(); };
   };
   const bindHead = () => {
@@ -512,7 +516,7 @@ export async function viewScreen(main, slug) {
       } else inner = `<div class="s-text" id="st">${esc(it.scripture_ref || it.title || '')}</div>`;
     }
     if (my !== tok) return;
-    main.innerHTML = `<div class="screen" id="scr">${title}<div class="s-body">${inner}</div></div>`;
+    main.innerHTML = `<div class="screen${opts.theme === 'light' ? ' light' : ''}" id="scr">${title}<div class="s-body">${inner}</div></div>`;
     fit();
   };
   const fit = () => {
