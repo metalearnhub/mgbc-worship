@@ -1,1 +1,64 @@
-<p>placeholder</p>
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MGBC Hymns · Molino Grace Bible Church</title>
+<meta name="description" content="Molino Grace Bible Church hymns, line-ups and live worship.">
+<meta name="theme-color" content="#15100b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="img/icon-32.png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="stylesheet" href="css/app.css?v=1">
+<script>
+  try { var p = JSON.parse(localStorage.getItem('mgbc.prefs') || '{}');
+    var t = p.theme === 'light' || p.theme === 'dark' ? p.theme : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.dataset.theme = t;
+    document.documentElement.style.setProperty('--scale', p.scale || 1);
+  } catch (e) {}
+</script>
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn" id="menuBtn" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+  </button>
+  <a href="#/" class="brand" aria-label="MGBC Hymns home">
+    <img src="img/logo.png" alt="" width="30" height="30">
+    <span>MGBC Hymns</span>
+  </a>
+  <div class="top-actions">
+    <button class="icon-btn txt" id="smallerBtn" aria-label="Smaller text">A<small>−</small></button>
+    <button class="icon-btn txt big" id="biggerBtn" aria-label="Bigger text">A<small>+</small></button>
+    <button class="icon-btn" id="themeBtn" aria-label="Switch light or dark">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" aria-label="Menu" aria-hidden="true">
+  <div class="drawer-head">
+    <img src="img/logo.png" alt="Molino Grace Bible Church logo" width="64" height="64">
+    <div><strong>Molino Grace Bible Church</strong><span>Hymns and worship</span></div>
+  </div>
+  <a href="#/" data-nav="home"><span class="ni">⌂</span>Hymns</a>
+  <a href="#/live" data-nav="live" id="navLive" hidden><span class="ni"><i class="dot"></i></span>Live now</a>
+  <a href="#/past" data-nav="past"><span class="ni">↺</span>Past Sundays</a>
+  <a href="#/mine" data-nav="mine"><span class="ni">☰</span>My line-ups</a>
+  <a href="#/books" data-nav="books"><span class="ni">#</span>Browse by number</a>
+  <a href="#/settings" data-nav="settings"><span class="ni">Aa</span>Text size and theme</a>
+  <div class="drawer-sep">Worship team</div>
+  <div id="teamNav"></div>
+</nav>
+
+<main id="main" tabindex="-1"></main>
+
+<div class="livebar" id="livebar" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sheet-wrap" id="sheetWrap" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script src="js/supabase.js?v=2.121.0"></script>
+<script type="module" src="js/app.js?v=1"></script>
+</body>
+</html>

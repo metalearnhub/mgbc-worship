@@ -1,0 +1,237 @@
+// Core: Supabase client, preferences, helpers, hymn cache, live sync.
+export const SB_URL = 'https://qbubwemdvwflxvxwesrl.supabase.co';
+// Publishable key only (safe in a web page). Never put a secret key here.
+export const SB_KEY = 'sb_publishable_zoqPKy4LSecdPN8d0M0mug_Rrejb0XR';
+export const TZ = 'Asia/Manila';
+export const sb = window.supabase.createClient(SB_URL, SB_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, storageKey: 'mgbc.auth' },
+  realtime: { params: { eventsPerSecond: 20 } },
+});
+
+/* ---------- helpers ---------- */
+export const $ = (s, el = document) => el.querySelector(s);
+export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+export function toast(msg, ms = 2600) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+export function go(hash) { if (location.hash !== hash) location.hash = hash; else window.dispatchEvent(new HashChangeEvent('hashchange')); }
+
+/* Dates: always in words, Philippine style */
+function asDate(d) { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T12:00:00+08:00') : new Date(d); }
+export function fmtDate(d, lang = prefs.lang) {
+  if (!d) return '';
+  return new Intl.DateTimeFormat(lang === 'tl' ? 'fil-PH' : 'en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: TZ }).format(asDate(d));
+}
+export function fmtShortDate(d, lang = prefs.lang) {
+  return new Intl.DateTimeFormat(lang === 'tl' ? 'fil-PH' : 'en-PH', { month: 'long', day: 'numeric', timeZone: TZ }).format(asDate(d));
+}
+export function fmtTime(ts) { return ts ? new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ }).format(new Date(ts)) : ''; }
+export function manilaToday(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 864e5);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d); // YYYY-MM-DD
+}
+export function addDays(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+export function weekday(iso) { return new Date(iso + 'T12:00:00Z').getUTCDay(); }
+
+/* ---------- preferences (saved on this device) ---------- */
+const PKEY = 'mgbc.prefs';
+export const prefs = Object.assign({ theme: 'auto', scale: 1, marks: false, lang: 'en' }, safeJSON(localStorage.getItem(PKEY), {}));
+export function safeJSON(s, d) { try { return s ? JSON.parse(s) : d; } catch { return d; } }
+export function savePrefs() { localStorage.setItem(PKEY, JSON.stringify(prefs)); }
+export function applyTheme() {
+  const t = prefs.theme === 'light' || prefs.theme === 'dark' ? prefs.theme : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = t;
+  const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = t === 'light' ? '#faf5ea' : '#15100b';
+}
+export const SCALE_MIN = 0.75, SCALE_MAX = 3.2;
+export function setScale(v, save = true) {
+  prefs.scale = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, v)) * 100) / 100;
+  document.documentElement.style.setProperty('--scale', prefs.scale);
+  if (save) savePrefs();
+  document.dispatchEvent(new CustomEvent('scale'));
+}
+
+/* ---------- hymnbooks and hymn index ---------- */
+export const data = { books: [], index: [], indexById: new Map(), lsec: [] };
+export async function loadBasics() {
+  const cached = safeJSON(localStorage.getItem('mgbc.index'), null);
+  if (cached) useIndex(cached);
+  const [b, l, h] = await Promise.all([
+    sb.from('wh_hymnbooks').select('key,name,short_name,language,position,is_primary').order('position'),
+    sb.from('wh_lineup_sections').select('*').order('position'),
+    sb.from('wh_hymns').select('id,title_en,title_tl,numbers,languages').limit(5000),
+  ]);
+  if (!b.error && !l.error && !h.error) {
+    const pack = { books: b.data, lsec: l.data, index: h.data, at: Date.now() };
+    useIndex(pack);
+    try { localStorage.setItem('mgbc.index', JSON.stringify(pack)); } catch {}
+  } else if (!cached) throw (b.error || l.error || h.error);
+}
+function useIndex(p) {
+  data.books = p.books || []; data.lsec = p.lsec || []; data.index = p.index || [];
+  data.indexById = new Map(data.index.map((h) => [h.id, h]));
+}
+export function bookShort(key) { const b = data.books.find((x) => x.key === key); return b ? b.short_name.replace(/\s*#$/, '') : key; }
+export function bookName(key) { const b = data.books.find((x) => x.key === key); return b ? b.name : key; }
+/** Main number label for a hymn: church list first, else Tagalog, else first book. */
+export function mainNum(numbers, lang) {
+  numbers = numbers || {};
+  if (lang === 'tl' && numbers.himnaryong_filipino) return { n: numbers.himnaryong_filipino, book: 'himnaryong_filipino' };
+  for (const b of data.books.length ? data.books : [{ key: 'church' }]) if (numbers[b.key]) return { n: numbers[b.key], book: b.key };
+  const k = Object.keys(numbers)[0]; return k ? { n: numbers[k], book: k } : null;
+}
+export function numBadges(numbers, skipKey) {
+  numbers = numbers || {};
+  return data.books.filter((b) => numbers[b.key] && b.key !== skipKey)
+    .map((b) => `<span class="badge${b.is_primary ? ' gold' : ''}">${esc(bookShort(b.key))} ${esc(numbers[b.key])}</span>`).join('');
+}
+export function numBox(numbers, lang, forceBook) {
+  const m = forceBook && numbers && numbers[forceBook] ? { n: numbers[forceBook], book: forceBook } : mainNum(numbers, lang);
+  if (!m) return '<span class="num none">—</span>';
+  const tag = m.book === 'church' ? '' : `<small style="font-size:.6em;display:block;line-height:1;color:var(--muted)">${esc(bookShort(m.book))}</small>`;
+  return `<span class="num" title="${esc(bookName(m.book))}">${tag ? `<span style="text-align:center">${tag}${esc(m.n)}</span>` : esc(m.n)}</span>`;
+}
+export function hymnTitle(h, lang = prefs.lang) {
+  if (!h) return '';
+  return lang === 'tl' ? (h.title_tl || h.title_en || h.title || '') : (h.title_en || h.title_tl || h.title || '');
+}
+/** Instant lookup by number from the cached index. */
+export function lookupNumber(n) {
+  n = parseInt(n, 10); if (!n) return [];
+  const out = [];
+  for (const b of data.books) for (const h of data.index) if (h.numbers && h.numbers[b.key] === n) out.push({ ...h, match: b.key });
+  return out;
+}
+export async function searchHymns(q) {
+  q = q.trim(); if (!q) return [];
+  const digits = q.replace(/^#/, '');
+  if (/^\d{1,4}$/.test(digits)) return lookupNumber(digits);
+  const { data: rows, error } = await sb.rpc('wh_search_hymns', { p_q: q, p_limit: 40 });
+  if (error) throw error;
+  return rows || [];
+}
+
+const hymnCache = new Map();
+export async function getHymn(id, fresh = false) {
+  if (!fresh && hymnCache.has(id)) return hymnCache.get(id);
+  const [h, s] = await Promise.all([
+    sb.from('wh_hymns').select('id,kind,title_en,title_tl,alt_titles,numbers,author,translator,composer,tune_name,meter,year,scripture_refs,languages,section_order,lyrics_status,media').eq('id', id).maybeSingle(),
+    sb.from('wh_hymn_sections').select('language,section_key,type,number,position,lines').eq('hymn_id', id).order('position'),
+  ]);
+  if (h.error) throw h.error; if (s.error) throw s.error;
+  if (!h.data) return null;
+  const v = { ...h.data, sections: s.data || [] };
+  hymnCache.set(id, v); return v;
+}
+export function forgetHymn(id) { hymnCache.delete(id); }
+/** Blocks in sung order (repeats included) for one language. */
+export function hymnBlocks(h, lang) {
+  const secs = (h.sections || []).filter((s) => s.language === lang);
+  const map = Object.fromEntries(secs.map((s) => [s.section_key, s]));
+  const order = (h.section_order && h.section_order[lang]) || secs.map((s) => s.section_key);
+  const out = order.map((k) => map[k]).filter(Boolean);
+  return out.length ? out : secs;
+}
+export function pickLang(h, want) {
+  const langs = h.languages || [];
+  if (want && langs.includes(want)) return want;
+  if (langs.includes(prefs.lang)) return prefs.lang;
+  return langs[0] || want || 'en';
+}
+export function cleanLine(l) { return prefs.marks ? l : String(l).replace(/~/g, '').replace(/\s{2,}/g, ' ').trim(); }
+export function blockLabel(s, lang) {
+  if (s.type === 'chorus' || s.type === 'refrain') return lang === 'tl' ? 'Koro' : (s.type === 'refrain' ? 'Refrain' : 'Chorus');
+  if (s.type === 'verse') return (lang === 'tl' ? 'Talata ' : 'Verse ') + (s.number ?? '');
+  return s.type ? s.type[0].toUpperCase() + s.type.slice(1) : '';
+}
+export function tagalogCredit(h) {
+  const tr = h.translator || '';
+  if (tr) return `Salin sa Tagalog: ${tr}`;
+  if (h.numbers && h.numbers.himnaryong_filipino) return 'Salin sa Tagalog: Himnaryong Filipino, Ptr. Romy Endaya, Grace Reformed Baptist Church of Calauag, Quezon';
+  return '';
+}
+
+/* ---------- auth / team ---------- */
+export const auth = { session: null, me: null, ready: false };
+export function hasRole(...r) { return !!auth.me && (auth.me.roles || []).some((x) => r.includes(x)); }
+export async function refreshMe() {
+  const { data: { session } } = await sb.auth.getSession();
+  auth.session = session;
+  if (session) {
+    const { data, error } = await sb.rpc('wh_me');
+    auth.me = error ? null : data;
+  } else auth.me = null;
+  auth.ready = true;
+  document.dispatchEvent(new CustomEvent('auth'));
+  return auth.me;
+}
+
+/* ---------- live sync ---------- */
+export const live = { snap: null, following: false, lastItem: null, seq: {}, channels: {} };
+const snapListeners = new Set();
+export function onSnapshot(fn) { snapListeners.add(fn); return () => snapListeners.delete(fn); }
+export function isLiveSnap(s) { return !!(s && s.service && s.service.status !== 'ended' && s.live && s.live.is_live); }
+
+export function acceptSnapshot(s, source) {
+  if (!s || !s.service) return;
+  const slug = s.service.slug, seq = (s.live && s.live.seq) || 0;
+  if (live.seq[slug] && seq < live.seq[slug]) return; // older than what we have
+  live.seq[slug] = seq;
+  const sameAsLive = live.snap && live.snap.service.slug === slug;
+  if (s.service.status !== 'ended' && (isLiveSnap(s) || source === 'now' || sameAsLive)) {
+    live.snap = s;
+  } else if (live.snap && live.snap.service.slug === slug && (s.service.status === 'ended' || source === 'now')) {
+    live.snap = null; live.following = false; live.lastItem = null;
+  }
+  for (const fn of snapListeners) { try { fn(s, source); } catch (e) { console.error(e); } }
+}
+export function subscribe(topic, source) {
+  if (live.channels[topic]) return live.channels[topic];
+  const ch = sb.channel(topic).on('broadcast', { event: 'snapshot' }, ({ payload }) => acceptSnapshot(payload, source))
+    .subscribe((status) => { if (status === 'SUBSCRIBED' && source === 'now') refreshLiveNow(); });
+  live.channels[topic] = ch; return ch;
+}
+export function unsubscribe(topic) { const ch = live.channels[topic]; if (ch) { sb.removeChannel(ch); delete live.channels[topic]; } }
+export async function refreshLiveNow() {
+  const { data, error } = await sb.rpc('wh_live_now');
+  if (error) return;
+  if (data && data.service) acceptSnapshot(data, 'now');
+  else if (live.snap) { const s = live.snap; live.snap = null; live.following = false; live.lastItem = null; for (const fn of snapListeners) fn({ ...s, service: { ...s.service, status: 'ended' } }, 'now'); }
+}
+export async function getServiceSnapshot(slug) {
+  const { data, error } = await sb.rpc('wh_viewer_snapshot', { p_slug: slug });
+  if (error) throw error; return data;
+}
+export function groupItems(snap) {
+  const secs = (snap.sections || []).slice().sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  return secs.map((sec) => ({ ...sec, items: (snap.items || []).filter((i) => i.section_key === sec.key).sort((a, b) => a.position - b.position) }))
+    .filter((g) => g.items.length);
+}
+export function statusChip(st, lang = prefs.lang) {
+  if (st === 'done') return `<span class="chip done">${lang === 'tl' ? '✓ Naawit na' : '✓ Sung'}</span>`;
+  if (st === 'current') return `<span class="chip now">${lang === 'tl' ? 'Ngayon' : 'Now'}</span>`;
+  return '';
+}
+export function sectionLabel(key, fallback) {
+  const l = data.lsec.find((x) => x.key === key);
+  if (!l) return fallback || key;
+  return prefs.lang === 'tl' ? (l.label_tl || l.label_en) : l.label_en;
+}
+
+/* ---------- my line-ups (on this device only) ---------- */
+const MKEY = 'mgbc.mine';
+export function myLists() { return safeJSON(localStorage.getItem(MKEY), []); }
+export function saveMyLists(v) { localStorage.setItem(MKEY, JSON.stringify(v)); }
+
+/* ---------- sheet ---------- */
+export function openSheet(html, onMount) {
+  const w = $('#sheetWrap'), s = $('#sheet'); s.innerHTML = html; w.hidden = false;
+  w.onclick = (e) => { if (e.target === w) closeSheet(); };
+  onMount && onMount(s);
+  const f = s.querySelector('input,button'); f && f.focus();
+}
+export function closeSheet() { $('#sheetWrap').hidden = true; $('#sheet').innerHTML = ''; }
