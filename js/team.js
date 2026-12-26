@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=12';
+} from './core.js?v=13';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -223,7 +223,9 @@ export async function viewLeader(main, q) {
     if (sent || (anySubmitted && loaded)) showShare();
   };
 
+  let submitting = false;
   const submit = async () => {
+    if (submitting) return;
     const msg = $('#smsg'); msg.innerHTML = '';
     const secs = partSecs();
     const toSend = secs.filter((s) => (pick[s.key] || []).length);
@@ -233,7 +235,7 @@ export async function viewLeader(main, q) {
       if (n < s.min_hymns || n > s.max_hymns) { msg.innerHTML = `<span class="err">${esc(s.label_en)}: ${T('pick', 'pumili ng')} ${s.min_hymns}${s.max_hymns !== s.min_hymns ? '–' + s.max_hymns : ''} (${T('now', 'ngayon')} ${n}).</span>`; return; }
     }
     if (forUser === '__typed' && !leaderName()) { msg.innerHTML = `<span class="err">${T('Type the worship leader name.', 'I-type ang pangalan ng worship leader.')}</span>`; return; }
-    $('#submit').disabled = true; msg.innerHTML = `<span class="muted">${T('Sending…', 'Ipinapadala…')}</span>`;
+    submitting = true; $('#submit').disabled = true; msg.innerHTML = `<span class="muted">${T('Sending…', 'Ipinapadala…')}</span>`;
     let snap = null;
     try {
       for (const s of toSend) {
@@ -244,8 +246,9 @@ export async function viewLeader(main, q) {
         const { data: d, error } = await sb.rpc('wh_submit_lineup', { p_date: date, p_section: s.key, p_items: items, p_leader_name: forUser === '__typed' ? leaderName() : null, p_note: null, p_for_user: forUser !== auth.me.user_id && forUser !== '__typed' ? forUser : null });
         if (error) throw error; snap = d;
       }
-    } catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; $('#submit').disabled = false; return; }
-    loaded = { ...snap, service_id: loaded && loaded.service_id }; sent = true;
+    } catch (e) { submitting = false; msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; const sb2 = $('#submit'); if (sb2) sb2.disabled = false; return; }
+    // Rebuild the lists from what the database now holds, so the screen always matches the saved line-up.
+    await load(); submitting = false; sent = true;
     draw();
     $('#smsg').innerHTML = `<span class="okmsg">✓ ${T('Sent. The presenter will have it ready on', 'Naipadala. Handa na ito sa presenter sa')} ${esc(fmtDate(date))}.</span>`;
     $('#shareOut').scrollIntoView({ behavior: 'smooth' });
@@ -329,7 +332,7 @@ export async function drawLineupImage(snap, lang = 'en', link = null) {
     }
     y += 24;
   }
-  const H = Math.max(y + 170, 1080);
+  const H = Math.max(y + 400, 1080);
   c.width = W; c.height = H;
   // background
   const bg = x.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#2a1e12'); bg.addColorStop(.35, '#17110b'); bg.addColorStop(1, '#0f0b07');
@@ -366,10 +369,17 @@ export async function drawLineupImage(snap, lang = 'en', link = null) {
       if (r.extra) { x.fillStyle = '#a8977a'; x.font = font('500', 26); x.fillText(r.extra, P + 150, yy + 46 + r.lines.length * 50 - 6); }
     }
   }
-  x.textAlign = 'center'; x.fillStyle = '#a8977a'; x.font = font('500', 26);
-  x.fillText(lang === 'tl' ? 'Sumabay sa awit:' : 'Follow along:', W / 2, H - 96);
-  x.fillStyle = '#ddb35c'; x.font = font('600', 28);
-  x.fillText((link || appUrl()).replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, H - 58);
+  // QR code of this Sunday's viewer link, so people can scan it from the group chat image.
+  const url = link || appUrl();
+  if (window.qrcode) {
+    const q = window.qrcode(0, 'M'); q.addData(url); q.make();
+    const n = q.getModuleCount(), size = 240, cell = size / (n + 8), qx = (W - size) / 2, qy = H - size - 96;
+    x.fillStyle = '#ffffff'; roundRect(x, qx, qy, size, size, 16); x.fill();
+    x.fillStyle = '#15100b';
+    for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) if (q.isDark(r, col)) x.fillRect(qx + (col + 4) * cell, qy + (r + 4) * cell, Math.ceil(cell), Math.ceil(cell));
+    x.textAlign = 'center'; x.fillStyle = '#ddb35c'; x.font = font('700', 30);
+    x.fillText(lang === 'tl' ? 'I-scan para sumabay sa awit' : 'Scan to follow along', W / 2, H - 52);
+  }
   return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 function sectionLabelLang(key, fb, lang) { const l = data.lsec.find((s) => s.key === key); return l ? (lang === 'tl' ? l.label_tl || l.label_en : l.label_en) : fb; }
@@ -422,7 +432,7 @@ export async function viewPresent(main, q) {
     main.innerHTML = head + `
       <div class="card"><div class="row wrap">${stateLine}</div>
         <div class="row wrap" style="margin-top:10px">
-          ${st !== 'live' && st !== 'ended' ? `<button class="btn primary" id="start">▶ ${T('Start service', 'Simulan ang pagsamba')}</button>` : ''}
+          ${st !== 'live' && st !== 'ended' ? (date === manilaToday() ? `<button class="btn primary" id="start">▶ ${T('Start service', 'Simulan ang pagsamba')}</button>` : `<span class="muted small">${T('You can rehearse now. Start service is available on the day itself.', 'Puwedeng mag-ensayo ngayon. Sa mismong araw lang puwedeng simulan.')}</span>`) : ''}
           ${st === 'live' ? `<button class="btn danger" id="end">■ ${T('End service', 'Tapusin')}</button>` : ''}
           ${st === 'ended' ? `<button class="btn" id="reopen">${T('Reopen', 'Buksan muli')}</button>` : ''}
         </div>
