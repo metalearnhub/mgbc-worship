@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=15';
+} from './core.js?v=16';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -127,7 +127,7 @@ export async function viewLeader(main, q) {
   let date = q.get('d') || nextSundays(1)[0];
   await refreshMe();
   let pick = {}; let dateLang = prefs.lang;
-  let loaded = null; let sent = false;
+  let loaded = null; let sent = false; let sentMsg = '';
   // The leader's name comes from the team list. The admin can submit for another team member.
   let team = [{ user_id: auth.me.user_id, display_name: auth.me.display_name || auth.me.email }];
   if (hasRole('admin')) { const { data: d } = await sb.rpc('wh_admin_team'); if (d) team = d.team.filter((m) => !m.test && (m.roles || []).some((r) => r === 'leader' || r === 'admin')); }
@@ -264,6 +264,7 @@ export async function viewLeader(main, q) {
       qi.addEventListener('input', () => (/^#?\d{1,4}$/.test(qi.value.trim()) ? run() : runD()));
     });
     $('#submit').onclick = submit;
+    if (sent && sentMsg) $('#smsg').innerHTML = sentMsg;
     if (sent || (anySubmitted && loaded)) showShare();
   };
 
@@ -293,8 +294,8 @@ export async function viewLeader(main, q) {
     } catch (e) { submitting = false; msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; const sb2 = $('#submit'); if (sb2) sb2.disabled = false; return; }
     // Rebuild the lists from what the database now holds, so the screen always matches the saved line-up.
     await load(); submitting = false; sent = true;
+    sentMsg = `<span class="okmsg">✓ ${T('Sent. The presenter will have it ready on', 'Naipadala. Handa na ito sa presenter sa')} ${esc(fmtDate(date))}.</span>`;
     draw();
-    $('#smsg').innerHTML = `<span class="okmsg">✓ ${T('Sent. The presenter will have it ready on', 'Naipadala. Handa na ito sa presenter sa')} ${esc(fmtDate(date))}.</span>`;
     $('#shareOut').scrollIntoView({ behavior: 'smooth' });
   };
 
@@ -474,12 +475,14 @@ export async function viewPresent(main, q) {
       : `<span class="status-pill">${T('Rehearsal', 'Ensayo')}</span> <span class="muted small">${T('Viewers are not moved yet. Live starts by itself 2 minutes before', 'Hindi pa sumasabay ang viewers. Kusang magla-live 2 minuto bago ang')} ${esc(fmtTime(firstStart))}, ${T('or tap Start service.', 'o pindutin ang Simulan.')}</span>`;
     const it = curItem();
     const lang = it ? (L.language || it.language || 'en') : 'en';
+    const testRun = !!(snap && snap.service && snap.service.test_run);
     const blocks = hymn ? hymnBlocks(hymn, pickLang(hymn, lang)) : [];
     main.innerHTML = head + `
       <div class="card"><div class="row wrap">${stateLine}</div>
         <div class="row wrap" style="margin-top:10px">
-          ${st !== 'live' && st !== 'ended' ? (date === manilaToday() ? `<button class="btn primary" id="start">▶ ${T('Start service', 'Simulan ang pagsamba')}</button>` : `<span class="muted small">${T('You can rehearse now. Start service is available on the day itself.', 'Puwedeng mag-ensayo ngayon. Sa mismong araw lang puwedeng simulan.')}</span>`) : ''}
-          ${st === 'live' ? `<button class="btn danger" id="end">■ ${T('End service', 'Tapusin')}</button>` : ''}
+          ${st !== 'live' && st !== 'ended' ? (date === manilaToday() ? `<button class="btn primary" id="start">▶ ${T('Start service', 'Simulan ang pagsamba')}</button>` : `<button class="btn" id="testStart">▶ ${T('Test with viewers', 'Subukan kasama ang viewers')}</button><span class="muted small" style="flex-basis:100%">${T('Phones on the viewer follow and highlight the verse. Ending the test puts this Sunday back as it was.', 'Susunod ang mga phone at may highlight ang talata. Pag tinapos, babalik sa dati ang Linggong ito.')}</span>`) : ''}
+          ${st === 'live' && testRun ? `<span class="badge gold">${T('Test run', 'Pagsubok')}</span><button class="btn danger" id="testEnd">■ ${T('End test', 'Tapusin ang pagsubok')}</button>` : ''}
+          ${st === 'live' && !testRun ? `<button class="btn danger" id="end">■ ${T('End service', 'Tapusin')}</button>` : ''}
           ${st === 'ended' ? `<button class="btn" id="reopen">${T('Reopen', 'Buksan muli')}</button>` : ''}
         </div>
 </div>
@@ -515,7 +518,7 @@ export async function viewPresent(main, q) {
     };
     const bl = $('#blank'); if (bl) bl.onclick = () => present(L.item_id, L.order_index || 0, lang, !L.blank);
     const s1 = $('#start'); if (s1) s1.onclick = async () => {
-      const { error } = await sb.from('wh_services').update({ status: 'live', started_at: new Date().toISOString() }).eq('id', sid);
+      const { error } = await sb.from('wh_services').update({ status: 'live', test_run: false, started_at: new Date().toISOString() }).eq('id', sid);
       if (error) return toast(error.message);
       await sb.rpc('wh_present', { p_service: sid, p_item: L.item_id, p_order_index: L.order_index || 0, p_line: null, p_language: L.language, p_blank: !!L.blank });
       toast(T('The service is live', 'Live na ang pagsamba')); load();
@@ -525,6 +528,8 @@ export async function viewPresent(main, q) {
       const { error } = await sb.from('wh_services').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', sid);
       if (error) return toast(error.message); load();
     };
+    const t1 = $('#testStart'); if (t1) t1.onclick = async () => { const { error } = await sb.rpc('wh_start_test', { p_service: sid }); if (error) return toast(error.message); toast(T('Test started. Viewers follow now.', 'Nagsimula ang pagsubok.')); load(); };
+    const t2 = $('#testEnd'); if (t2) t2.onclick = async () => { const { error } = await sb.rpc('wh_end_test', { p_service: sid }); if (error) return toast(error.message); toast(T('Test ended. This Sunday is back as it was.', 'Tapos ang pagsubok.')); load(); };
     const r1 = $('#reopen'); if (r1) r1.onclick = async () => { await sb.from('wh_services').update({ status: 'scheduled', ended_at: null }).eq('id', sid); load(); };
   };
   const bindHead = () => {

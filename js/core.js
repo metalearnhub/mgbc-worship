@@ -131,7 +131,7 @@ export function forgetHymn(id) { hymnCache.delete(id); }
 
 /* ---------- admin changes reach every device ----------
    Each admin edit sends a 'changed' signal on wh-admin. Open screens refresh what they show. */
-export const APP_V = '15';
+export const APP_V = '16';
 let adminT = null; const adminTables = new Set();
 export async function applyAdminChange(tables) {
   const all = tables.includes('*'); const has = (...n) => all || tables.some((t) => n.includes(t));
