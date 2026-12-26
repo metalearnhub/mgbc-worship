@@ -21,10 +21,10 @@ function parse() {
 async function route() {
   const my = ++routeToken;
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
-  document.body.classList.remove('screen-mode');
   closeDrawer();
   const { parts, q } = parse();
   const r = parts[0] || 'home';
+  document.body.classList.toggle('screen-mode', r === 'screen');
   if (r !== 'live' && live.following) live.following = false;
   document.title = 'MGBC Hymns · Molino Grace Bible Church';
   $$('.drawer a[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === r));

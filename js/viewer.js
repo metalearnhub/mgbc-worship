@@ -2,7 +2,7 @@
 import {
   sb, $, $$, esc, debounce, toast, go, fmtDate, fmtTime, manilaToday, addDays, prefs, savePrefs, applyTheme, setScale,
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
-  pickLang, cleanLine, blockLabel, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
+  pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet,
 } from './core.js';
 
@@ -119,10 +119,12 @@ export function renderHymnHTML(h, lang, opts = {}) {
   const langs = h.languages || [];
   const langSwitch = langs.length > 1 ? `<div class="seg" role="group" aria-label="${T('Language', 'Wika')}">${langs.map((l) =>
     `<button data-lang="${l}" aria-pressed="${l === lang}">${l === 'tl' ? 'Tagalog' : 'English'}</button>`).join('')}</div>` : '';
+  const amen = needsAmen(blocks);
   const body = blocks.length ? blocks.map((b, i) => `
     <div class="block ${esc(b.type)}${opts.cur === i ? ' cur' : ''}" data-i="${i}" id="b${i}">
       <span class="lbl">${esc(blockLabel(b, lang))}</span>
       ${b.lines.map((l, li) => `<span class="ln${opts.cur === i && opts.line === li ? ' curline' : ''}">${esc(cleanLine(l))}</span>`).join('')}
+      ${amen && i === blocks.length - 1 ? '<span class="ln amen">Amen</span>' : ''}
     </div>`).join('')
     : `<div class="nolyrics">${T('The words for this hymn are not in the app yet.', 'Wala pa sa app ang titik ng himnong ito.')}${(h.media && h.media.audio && h.media.audio.length) ? ' ' + T('You can still listen below.', 'Maaari pa ring pakinggan sa ibaba.') : ''}</div>`;
   const m = mainNum(h.numbers, lang);

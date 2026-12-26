@@ -1,7 +1,7 @@
 // Worship team screens: sign in, worship leader picker (+ line-up image), presenter, projector screen, admin.
 import {
   sb, $, $$, esc, debounce, toast, go, fmtDate, fmtTime, manilaToday, addDays, weekday, prefs, data, bookShort, bookName,
-  mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel,
+  mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap,
 } from './core.js';
@@ -131,8 +131,9 @@ export async function viewLeader(main, q) {
   // The leader's name comes from the team list. The admin can submit for another team member.
   let team = [{ user_id: auth.me.user_id, display_name: auth.me.display_name || auth.me.email }];
   if (hasRole('admin')) { const { data: d } = await sb.rpc('wh_admin_team'); if (d) team = d.team.filter((m) => !m.test && (m.roles || []).some((r) => r === 'leader' || r === 'admin')); }
-  let forUser = auth.me.user_id;
-  const leaderName = () => ((team.find((m) => m.user_id === forUser) || {}).display_name) || auth.me.display_name || '';
+  let forUser = auth.me.user_id; let typedName = '';
+  const isAdmin = hasRole('admin');
+  const leaderName = () => forUser === '__typed' ? typedName.trim() : (((team.find((m) => m.user_id === forUser) || {}).display_name) || auth.me.display_name || '');
 
   const load = async () => {
     main.innerHTML = spinner;
@@ -168,8 +169,9 @@ export async function viewLeader(main, q) {
         <p class="t1" style="margin:12px 0 0">${esc(partLabel(part))} · ${esc(fmtDate(date))}</p>
       </div>
       <div class="card"><div class="muted small">${T('Worship leader', 'Worship leader')}</div>
-        ${team.length > 1 ? `<label class="sr-only" for="fu">${T('Submitting for', 'Ipinapadala para kay')}</label><select id="fu">${team.map((m) => `<option value="${esc(m.user_id)}" ${m.user_id === forUser ? 'selected' : ''}>${esc(m.display_name)}${m.user_id === auth.me.user_id ? ' ' + T('(me)', '(ako)') : ''}</option>`).join('')}</select>
-          <p class="muted small" style="margin:6px 0 0">${T('As admin you can send a line-up for another worship leader.', 'Bilang admin, puwede kang magpadala para sa ibang worship leader.')}</p>`
+        ${isAdmin ? `<label class="sr-only" for="fu">${T('Worship leader', 'Worship leader')}</label><select id="fu">${team.map((m) => `<option value="${esc(m.user_id)}" ${m.user_id === forUser ? 'selected' : ''}>${esc(m.display_name)}${m.user_id === auth.me.user_id ? ' ' + T('(me)', '(ako)') : ''}</option>`).join('')}<option value="__typed" ${forUser === '__typed' ? 'selected' : ''}>✎ ${T('Type a name…', 'Mag-type ng pangalan…')}</option></select>
+          ${forUser === '__typed' ? `<input id="tn" type="text" style="margin-top:8px" placeholder="${T('Worship leader name', 'Pangalan ng worship leader')}" value="${esc(typedName)}" aria-label="${T('Worship leader name', 'Pangalan ng worship leader')}">` : ''}
+          <p class="muted small" style="margin:6px 0 0">${T('As admin you can pick a team member or type the name of a leader without an account.', 'Bilang admin, puwede kang pumili sa team o mag-type ng pangalan ng leader na walang account.')}</p>`
         : `<div class="t1" style="font-size:1.1rem">${esc(leaderName())}</div>`}
         <p class="muted small" style="margin:6px 0 0">${T('This name shows on the line-up, the presenter screen and the image. The admin sets it in Admin › Team.', 'Ito ang pangalang lalabas sa line-up, presenter at larawan. Ang admin ang nag-aayos nito sa Admin › Team.')}</p></div>
       ${secs.map((s) => {
@@ -192,7 +194,8 @@ export async function viewLeader(main, q) {
     $$('[data-part]').forEach((b) => b.onclick = () => { part = b.dataset.part; localStorage.setItem('mgbc.part', part); draw(); });
     $$('[data-d]').forEach((b) => b.onclick = () => { date = b.dataset.d; load(); });
     $('#od').onchange = (e) => { if (e.target.value) { date = e.target.value; load(); } };
-    const fu = $('#fu'); if (fu) fu.onchange = (e) => { forUser = e.target.value; sent = false; draw(); };
+    const fu = $('#fu'); if (fu) fu.onchange = (e) => { forUser = e.target.value; sent = false; draw(); const t = $('#tn'); t && t.focus(); };
+    const tn = $('#tn'); if (tn) tn.oninput = (e) => { typedName = e.target.value; sent = false; };
     $$('[data-sec]').forEach((card) => {
       const key = card.dataset.sec; const list = pick[key];
       $$('[data-rm]', card).forEach((b) => b.onclick = () => { list.splice(+b.dataset.rm, 1); sent = false; draw(); });
@@ -229,6 +232,7 @@ export async function viewLeader(main, q) {
       const n = pick[s.key].length;
       if (n < s.min_hymns || n > s.max_hymns) { msg.innerHTML = `<span class="err">${esc(s.label_en)}: ${T('pick', 'pumili ng')} ${s.min_hymns}${s.max_hymns !== s.min_hymns ? '–' + s.max_hymns : ''} (${T('now', 'ngayon')} ${n}).</span>`; return; }
     }
+    if (forUser === '__typed' && !leaderName()) { msg.innerHTML = `<span class="err">${T('Type the worship leader name.', 'I-type ang pangalan ng worship leader.')}</span>`; return; }
     $('#submit').disabled = true; msg.innerHTML = `<span class="muted">${T('Sending…', 'Ipinapadala…')}</span>`;
     let snap = null;
     try {
@@ -237,7 +241,7 @@ export async function viewLeader(main, q) {
           hymn_id: it.hymn_id, title: hymnTitle(it, it.language), language: it.language,
           ref_text: [(mainNum(it.numbers, it.language) || {}).n, hymnTitle(it, it.language)].filter(Boolean).join(' '),
         });
-        const { data: d, error } = await sb.rpc('wh_submit_lineup', { p_date: date, p_section: s.key, p_items: items, p_leader_name: null, p_note: null, p_for_user: forUser !== auth.me.user_id ? forUser : null });
+        const { data: d, error } = await sb.rpc('wh_submit_lineup', { p_date: date, p_section: s.key, p_items: items, p_leader_name: forUser === '__typed' ? leaderName() : null, p_note: null, p_for_user: forUser !== auth.me.user_id && forUser !== '__typed' ? forUser : null });
         if (error) throw error; snap = d;
       }
     } catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; $('#submit').disabled = false; return; }
@@ -416,12 +420,15 @@ export async function viewPresent(main, q) {
           ${st !== 'live' && st !== 'ended' ? `<button class="btn primary" id="start">▶ ${T('Start service', 'Simulan ang pagsamba')}</button>` : ''}
           ${st === 'live' ? `<button class="btn danger" id="end">■ ${T('End service', 'Tapusin')}</button>` : ''}
           ${st === 'ended' ? `<button class="btn" id="reopen">${T('Reopen', 'Buksan muli')}</button>` : ''}
-        </div></div>
+        </div>
+        <div class="f">${T('On the projector screen', 'Sa projector screen')}</div>
+        <div class="checks"><label><input type="checkbox" data-so="title" ${(snap.service.screen_opts || {}).title ? 'checked' : ''}> ${T('Show hymn title', 'Ipakita ang pamagat')}</label>
+          <label><input type="checkbox" data-so="labels" ${(snap.service.screen_opts || {}).labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label></div></div>
       ${it ? `<div class="card" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
         <div class="row wrap"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
           <div class="t1" style="font-size:1.15rem">${esc(it.kind === 'hymn' ? hymnTitle(it, lang) : (it.scripture_ref || it.title))}</div></div>
           ${hymn && (hymn.languages || []).length > 1 ? `<div class="seg">${hymn.languages.map((l) => `<button data-pl="${l}" aria-pressed="${l === pickLang(hymn, lang)}">${l.toUpperCase()}</button>`).join('')}</div>` : ''}</div>
-        <div class="pres-blocks" style="margin-top:10px">${blocks.map((b, i) => `<button data-oi="${i}" class="${!L.blank && L.order_index === i ? 'cur' : ''}"><span class="lbl">${esc(blockLabel(b, pickLang(hymn, lang)))}</span>${esc(cleanLine(b.lines[0] || ''))}${b.lines.length > 1 ? ' …' : ''}</button>`).join('') || `<p class="muted">${T('No words for this item.', 'Walang titik ang item na ito.')}</p>`}</div>
+        <div class="pres-blocks" style="margin-top:10px">${blocks.map((b, i) => `<button data-oi="${i}" class="${!L.blank && L.order_index === i ? 'cur' : ''}"><span class="lbl">${esc(blockLabel(b, pickLang(hymn, lang)))}</span>${esc(cleanLine(b.lines[0] || ''))}${b.lines.length > 1 ? ' …' : ''}${i === blocks.length - 1 && needsAmen(blocks) ? ' <span style="color:var(--gold-ink);font-weight:700">Amen</span>' : ''}</button>`).join('') || `<p class="muted">${T('No words for this item.', 'Walang titik ang item na ito.')}</p>`}</div>
         <div class="pres-ctl"><button class="btn" id="prev">‹ ${T('Back', 'Balik')}</button><button class="btn" id="blank">${L.blank ? T('Show', 'Ipakita') : T('Clear', 'Blangko')}</button><button class="btn primary" id="next">${T('Next', 'Susunod')} ›</button></div>
       </div>` : ''}
       <h2>${T('Line-up', 'Line-up')}</h2>
@@ -459,6 +466,11 @@ export async function viewPresent(main, q) {
       const { error } = await sb.from('wh_services').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', sid);
       if (error) return toast(error.message); load();
     };
+    $$('[data-so]').forEach((c) => c.onchange = async () => {
+      const so = Object.fromEntries($$('[data-so]').map((x) => [x.dataset.so, x.checked]));
+      const { error } = await sb.from('wh_services').update({ screen_opts: so }).eq('id', sid);
+      if (error) return toast(error.message); toast(T('Projector updated', 'Na-update ang projector'));
+    });
     const r1 = $('#reopen'); if (r1) r1.onclick = async () => { await sb.from('wh_services').update({ status: 'scheduled', ended_at: null }).eq('id', sid); load(); };
   };
   const bindHead = () => {
@@ -473,41 +485,49 @@ export async function viewPresent(main, q) {
   return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); };
 }
 
-/* ================= PROJECTOR SCREEN ================= */
+/* ================= PROJECTOR SCREEN =================
+   Words only: no title, no verse labels, no buttons. Fills the whole screen. Tap once for full screen. */
 export async function viewScreen(main, slug) {
-  document.body.classList.add('screen-mode');
   let snap = await getServiceSnapshot(slug).catch(() => null);
   const topic = 'wh-live-' + slug; subscribe(topic, 'slug');
+  let tok = 0;
   const draw = async () => {
+    const my = ++tok;
     const L = (snap && snap.live) || {};
     const it = snap && (snap.items || []).find((i) => i.id === L.item_id);
-    let inner = `<img class="s-logo" src="img/logo.png" alt="">`, title = '';
+    let inner = '', title = '';
+    const opts = (snap && snap.service && snap.service.screen_opts) || {};
     if (it && !L.blank && snap.service.status !== 'ended') {
       if (it.kind === 'hymn' && it.hymn_id) {
         const h = await getHymn(it.hymn_id).catch(() => null);
+        if (my !== tok) return;
         if (h) {
           const lang = pickLang(h, L.language || it.language);
-          const b = hymnBlocks(h, lang)[L.order_index || 0];
-          title = `<span>${esc(hymnTitle(h, lang))}</span><span>${esc(numText(h.numbers, lang))}</span>`;
-          if (b) inner = `<div class="s-text" id="st"><span class="lbl">${esc(blockLabel(b, lang))}</span>${b.lines.map((l) => esc(cleanLine(l))).join('<br>')}</div>`;
+          const blocks = hymnBlocks(h, lang);
+          const i = L.order_index || 0; const b = blocks[i];
+          const amen = needsAmen(blocks) && i === blocks.length - 1;
+          if (b) inner = `<div class="s-text" id="st">${opts.labels ? `<span class="lbl">${esc(blockLabel(b, lang))}</span>` : ''}${b.lines.map((l) => esc(cleanLine(l))).join('<br>')}${amen ? '<br><span class="s-amen">Amen</span>' : ''}</div>`;
+          if (opts.title) title = `<div class="s-title"><span>${esc(hymnTitle(h, lang))}</span><span>${esc(numText(h.numbers, lang))}</span></div>`;
         }
       } else inner = `<div class="s-text" id="st">${esc(it.scripture_ref || it.title || '')}</div>`;
     }
-    main.innerHTML = `<div class="screen"><div class="s-title">${title}</div><div class="s-body">${inner}</div>
-      <div class="s-ctl"><button class="btn sm" id="fs">⛶ Full screen</button></div></div>`;
+    if (my !== tok) return;
+    main.innerHTML = `<div class="screen" id="scr">${title}<div class="s-body">${inner}</div></div>`;
     fit();
-    const fsb = $('#fs'); if (fsb) fsb.onclick = () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
   };
   const fit = () => {
     const el = $('#st'); if (!el) return;
-    const box = el.parentElement; let lo = 16, hi = 200;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; el.style.fontSize = mid + 'px'; if (el.scrollHeight > box.clientHeight * 0.92 || el.scrollWidth > box.clientWidth * 0.96) hi = mid; else lo = mid; }
+    const box = el.parentElement; let lo = 16, hi = 400;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; el.style.fontSize = mid + 'px'; if (el.scrollHeight > box.clientHeight * 0.94 || el.scrollWidth > box.clientWidth * 0.96) hi = mid; else lo = mid; }
     el.style.fontSize = lo + 'px';
   };
+  const full = () => { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {}); };
+  main.addEventListener('click', full);
   await draw();
   const off = onSnapshot((s) => { if (s.service.slug === slug) { snap = s; draw(); } });
   window.addEventListener('resize', fit);
-  return () => { off(); unsubscribe(topic); window.removeEventListener('resize', fit); document.body.classList.remove('screen-mode'); };
+  document.addEventListener('fullscreenchange', fit);
+  return () => { off(); unsubscribe(topic); main.removeEventListener('click', full); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fit); };
 }
 function numText(numbers, lang) { const m = mainNum(numbers, lang); return m ? `${m.book === 'church' ? '#' : bookShort(m.book) + ' '}${m.n}` : ''; }
 

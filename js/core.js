@@ -142,6 +142,13 @@ export function pickLang(h, want) {
   if (langs.includes(prefs.lang)) return prefs.lang;
   return langs[0] || want || 'en';
 }
+/** Every hymn ends with Amen on screen, unless its words already end with it. The hymn data is not changed. */
+export function needsAmen(blocks) {
+  const last = blocks.length && blocks[blocks.length - 1];
+  if (!last || !last.lines || !last.lines.length) return false;
+  const tail = String(last.lines[last.lines.length - 1]).toLowerCase().replace(/[^a-z ]/g, ' ').trim();
+  return !/\bamen\b/.test(tail);
+}
 export function cleanLine(l) { return prefs.marks ? l : String(l).replace(/~/g, '').replace(/\s{2,}/g, ' ').trim(); }
 export function blockLabel(s, lang) {
   if (s.type === 'chorus' || s.type === 'refrain') return lang === 'tl' ? 'Koro' : (s.type === 'refrain' ? 'Refrain' : 'Chorus');
