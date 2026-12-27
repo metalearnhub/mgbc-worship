@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=17s';
+} from './core.js?v=17t';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -651,7 +651,8 @@ export async function viewScreen(main, slug) {
       } else inner = `<div class="s-text" id="st">${esc(it.scripture_ref || it.title || '')}</div>`;
     }
     if (my !== tok) return;
-    const cls = `screen${opts.theme === 'light' ? ' light' : ''}`;
+    // Clear (or nothing showing) is always a black screen, even in light mode.
+    const cls = `screen${opts.theme === 'light' ? ' light' : ''}${inner ? '' : ' blank'}`;
     if (!opts.next) {
       main.innerHTML = `<div class="${cls}" id="scr">${title}<div class="s-body">${inner}</div></div>`;
       fit(); shown = null; return;

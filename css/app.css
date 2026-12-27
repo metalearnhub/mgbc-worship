@@ -325,3 +325,6 @@ body.screen-mode .player { display: none !important; }
 .pres-blocks .pb-eye { flex: 0 0 52px; padding: 0; text-align: center; font-size: 1.2rem; }
 .pres-blocks .pb-eye.on { border: 2px solid var(--gold-fill); background: var(--surface2); }
 .pb-prev { padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--gold-fill); background: var(--surface2); font-size: 1.1rem; line-height: 1.45; }
+
+/* Projector cleared: black, even in light mode */
+.screen.blank, .screen.light.blank { background: #000; }
