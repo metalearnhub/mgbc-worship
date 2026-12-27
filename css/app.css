@@ -306,7 +306,7 @@ body:has(.livebar:not([hidden])) .player { padding-bottom: 6px; }
 .player.tucked .pl-tab { display: block; width: 34px; height: 64px; border: 0; background: var(--gold-fill); color: var(--on-gold); font-size: 1.1rem; box-shadow: var(--shadow); cursor: pointer; }
 .player.tuck-right { right: 0; } .player.tuck-right .pl-tab { border-radius: 14px 0 0 14px; }
 .player.tuck-left { left: 0; } .player.tuck-left .pl-tab { border-radius: 0 14px 14px 0; }
-.player.min .pl-body { cursor: grab; }
+.player.min .pl-body { cursor: grab; user-select: none; -webkit-user-select: none; }
 .pl-min { font-size: 1.1rem; }
 @media (max-width: 560px) { .player.with-video { flex-direction: column; align-items: center; } .player.with-video .pl-body { width: 100%; } }
 .pl-hint { margin: 0 0 2px; font-size: .75rem; color: var(--muted); text-align: center; }
