@@ -4,7 +4,8 @@ import {
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet,
-} from './core.js?v=17d';
+} from './core.js?v=17e';
+import { listenButton, openPlayer, playingId } from './player.js?v=17e';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -145,7 +146,7 @@ export function renderHymnHTML(h, lang, opts = {}) {
       <div class="nums">${m ? `<span class="badge gold">${esc(bookName(m.book))} ${esc(m.n)}</span>` : ''}${numBadges(h.numbers, m && m.book)}</div>
       <h1>${esc(title)}</h1>${other && other !== title ? `<div class="sub">${esc(other)}</div>` : ''}
     </div>
-    <div class="tools">${langSwitch}${opts.noAdd ? '' : `<button class="btn sm" id="addMine">＋ ${T('My line-up', 'Aking line-up')}</button>`}</div>
+    <div class="tools">${langSwitch}${opts.noAdd ? '' : `<button class="btn sm" id="addMine">＋ ${T('My line-up', 'Aking line-up')}</button>`}${opts.noListen ? '' : listenButton(h)}</div>
     <div class="lyrics" id="lyrics">${body}</div>
     <div class="credits">${credits.map((c) => `<p>${esc(c)}</p>`).join('')}${media ? `<div class="tools">${media}</div>` : ''}</div>`;
 }
@@ -160,9 +161,22 @@ export async function viewHymn(main, id, q) {
     main.innerHTML = renderHymnHTML(h, lang) + (ctx ? ctx.html : '');
     $$('[data-lang]', main).forEach((b) => b.onclick = () => { lang = b.dataset.lang; draw(); });
     $('#addMine', main).onclick = () => addToMine({ hymn_id: h.id, title_en: h.title_en, title_tl: h.title_tl, numbers: h.numbers, language: lang });
+    wireListen(main, h);
   };
   draw();
+  const onPlayer = () => wireListen(main, h);
+  document.addEventListener('player', onPlayer); document.addEventListener('auth', draw);
+  return () => { document.removeEventListener('player', onPlayer); document.removeEventListener('auth', draw); };
   document.title = `${hymnTitle(h, lang)} · MGBC Hymns`;
+}
+
+/** Keeps the admin Listen button in step with the player. */
+function wireListen(main, h) {
+  const b = $('#listenBtn', main); if (!b) return;
+  const fresh = document.createElement('div'); fresh.innerHTML = listenButton(h);
+  const nb = fresh.firstElementChild; if (!nb) { b.remove(); return; }
+  b.replaceWith(nb);
+  nb.onclick = () => { if (playingId() !== h.id) openPlayer(h); };
 }
 
 /** Previous/next when a hymn is opened from a service day or a personal line-up. */
@@ -219,7 +233,7 @@ export async function viewLive(main) {
     else if (item.kind === 'hymn' && item.hymn_id) {
       const h = await getHymn(item.hymn_id).catch(() => null);
       if (live.snap !== s) { liveDrawn = null; return draw(); } // changed while loading
-      body = h ? renderHymnHTML(h, pickLang(h, lang), { cur: L.blank ? -1 : L.order_index, line: L.line_index, noAdd: false }) : `<p class="t1">${esc(item.title)}</p>`;
+      body = h ? renderHymnHTML(h, pickLang(h, lang), { cur: L.blank ? -1 : L.order_index, line: L.line_index, noAdd: false, noListen: true }) : `<p class="t1">${esc(item.title)}</p>`;
       main.innerHTML = head + body + `<h2>${T('Today’s line-up', 'Line-up ngayon')}</h2><div class="card">${lineupList(s, { liveLinks: true })}</div>`;
       $$('[data-lang]', main).forEach((b) => b.onclick = () => { live.following = false; go(`#/h/${encodeURIComponent(h.id)}?lang=${b.dataset.lang}`); });
       const am = $('#addMine', main); if (am && h) am.onclick = () => addToMine({ hymn_id: h.id, title_en: h.title_en, title_tl: h.title_tl, numbers: h.numbers, language: lang });
