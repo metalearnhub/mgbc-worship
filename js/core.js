@@ -110,14 +110,34 @@ export async function searchHymns(q) {
   q = q.trim(); if (!q) return [];
   const digits = q.replace(/^#/, '');
   if (/^\d{1,4}$/.test(digits)) return lookupNumber(digits);
-  const { data: rows, error } = await sb.rpc('wh_search_hymns', { p_q: q, p_limit: 40 });
-  if (error) throw error;
-  return rows || [];
+  if (navigator.onLine) {
+    const { data: rows, error } = await sb.rpc('wh_search_hymns', { p_q: q, p_limit: 40 });
+    if (!error) return rows || [];
+  }
+  return localSearch(q);
+}
+const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** Word search on the phone, from the saved hymn library (or titles only if it isn't saved yet). */
+export function localSearch(q) {
+  const words = norm(q).split(' ').filter(Boolean); if (!words.length) return [];
+  const lib = offline.lib && offline.lib.hymns;
+  const pool = lib ? Object.values(lib) : data.index;
+  const hits = [];
+  for (const h of pool) {
+    const title = norm([h.title_en, h.title_tl, ...(h.alt_titles || [])].join(' '));
+    const body = lib ? norm((h.sections || []).map((s) => (s.lines || []).join(' ')).join(' ')) : '';
+    if (words.every((w) => title.includes(w) || body.includes(w))) hits.push({ h, score: words.every((w) => title.includes(w)) ? 0 : 1 });
+  }
+  hits.sort((a, b) => a.score - b.score);
+  return hits.slice(0, 40).map(({ h }) => ({ id: h.id, title_en: h.title_en, title_tl: h.title_tl, numbers: h.numbers || {}, languages: h.languages || [] }));
 }
 
 const hymnCache = new Map();
 export async function getHymn(id, fresh = false) {
   if (!fresh && hymnCache.has(id)) return hymnCache.get(id);
+  const saved = offline.lib && offline.lib.hymns[id];
+  if (!fresh && saved) { hymnCache.set(id, saved); return saved; }
+  if (!navigator.onLine && saved) return saved;
   const [h, s] = await Promise.all([
     sb.from('wh_hymns').select('id,kind,title_en,title_tl,alt_titles,numbers,author,translator,composer,tune_name,meter,year,scripture_refs,languages,section_order,lyrics_status,media').eq('id', id).maybeSingle(),
     sb.from('wh_hymn_sections').select('language,section_key,type,number,position,lines').eq('hymn_id', id).order('position'),
@@ -129,6 +149,48 @@ export async function getHymn(id, fresh = false) {
 }
 export function forgetHymn(id) { hymnCache.delete(id); }
 
+/* ---------- offline hymn library ----------
+   Every hymn's words, titles and numbers are saved on the phone (IndexedDB) so reading,
+   number lookup and word search work with no signal. Refreshed in the background when
+   online: at most every 6 hours, when the phone comes back online, and after admin edits. */
+export const offline = { lib: null, at: 0, count: 0, syncing: false, error: null };
+function idbOpen() { return new Promise((res, rej) => { const r = indexedDB.open('mgbc-offline', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbGet(k) { const d = await idbOpen(); return new Promise((res) => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); }
+async function idbSet(k, v) { const d = await idbOpen(); return new Promise((res, rej) => { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+async function fetchAll(table, cols, orders) {
+  let out = [], from = 0;
+  for (;;) {
+    let q = sb.from(table).select(cols); for (const o of orders) q = q.order(o);
+    const { data: rows, error } = await q.range(from, from + 999);
+    if (error) throw error;
+    out = out.concat(rows || []); if (!rows || rows.length < 1000) break; from += 1000;
+  }
+  return out;
+}
+export async function loadOffline() {
+  try { const v = await idbGet('lib'); if (v && v.hymns) { offline.lib = v; offline.at = v.at || 0; offline.count = Object.keys(v.hymns).length; } } catch {}
+}
+export async function syncOffline(force = false) {
+  if (offline.syncing || !navigator.onLine || !('indexedDB' in window)) return;
+  if (!force && offline.at && Date.now() - offline.at < 6 * 3600e3) return;
+  offline.syncing = true; offline.error = null; document.dispatchEvent(new CustomEvent('offline-synced'));
+  try {
+    const [hs, ss] = await Promise.all([
+      fetchAll('wh_hymns', 'id,kind,title_en,title_tl,alt_titles,numbers,author,translator,composer,tune_name,meter,year,scripture_refs,languages,section_order,lyrics_status,media', ['id']),
+      fetchAll('wh_hymn_sections', 'hymn_id,language,section_key,type,number,position,lines', ['hymn_id', 'position']),
+    ]);
+    const hymns = {};
+    for (const h of hs) hymns[h.id] = { ...h, sections: [] };
+    for (const s of ss) { const h = hymns[s.hymn_id]; if (h) { const { hymn_id, ...rest } = s; h.sections.push(rest); } }
+    const lib = { at: Date.now(), hymns };
+    await idbSet('lib', lib);
+    offline.lib = lib; offline.at = lib.at; offline.count = hs.length;
+    hymnCache.clear();
+  } catch (e) { offline.error = (e && e.message) || String(e); }
+  offline.syncing = false;
+  document.dispatchEvent(new CustomEvent('offline-synced'));
+}
+
 /* ---------- admin changes reach every device ----------
    Each admin edit sends a 'changed' signal on wh-admin. Open screens refresh what they show. */
 export const APP_V = '17';
@@ -136,7 +198,7 @@ let adminT = null; const adminTables = new Set();
 export async function applyAdminChange(tables) {
   const all = tables.includes('*'); const has = (...n) => all || tables.some((t) => n.includes(t));
   if (has('wh_hymns', 'wh_hymn_numbers', 'wh_hymnbooks', 'wh_lineup_sections')) { try { await loadBasics(); } catch {} }
-  if (has('wh_hymns', 'wh_hymn_numbers', 'wh_hymn_sections')) hymnCache.clear();
+  if (has('wh_hymns', 'wh_hymn_numbers', 'wh_hymn_sections')) { hymnCache.clear(); syncOffline(true); }
   if (auth.session && has('wh_team', 'wh_join_requests')) await refreshMe();
   document.dispatchEvent(new CustomEvent('admin-changed', { detail: { tables: all ? ['*'] : tables } }));
 }

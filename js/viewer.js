@@ -3,9 +3,9 @@ import {
   sb, $, $$, esc, debounce, toast, go, fmtDate, fmtTime, manilaToday, addDays, prefs, savePrefs, applyTheme, setScale,
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
-  groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet,
-} from './core.js?v=17i';
-import { listenButton, openPlayer, playingId } from './player.js?v=17i';
+  groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline,
+} from './core.js?v=17j';
+import { listenButton, openPlayer, playingId } from './player.js?v=17j';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -370,6 +370,16 @@ export function viewBooks(main, q) {
 }
 
 /* ---------- SETTINGS ---------- */
+function offlineCard() {
+  const when = offline.at ? new Date(offline.at).toLocaleString(prefs.lang === 'tl' ? 'fil-PH' : 'en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  return `<div class="f" style="margin-top:0">${T('Offline hymns', 'Mga himno kahit walang internet')}</div>
+    <p style="margin:4px 0">${offline.syncing ? T('Saving all hymns on this phone…', 'Sine-save ang lahat ng himno sa phone na ito…')
+      : offline.count ? `${offline.count} ${T('hymns saved on this phone. Updated', 'himno ang naka-save sa phone na ito. Na-update noong')} ${esc(when)}.`
+      : T('Not saved yet. Connect to the internet and the hymns will save by themselves.', 'Hindi pa naka-save. Kumonekta sa internet at kusang mase-save ang mga himno.')}</p>
+    <p class="muted small" style="margin:0 0 8px">${T('Reading, number lookup and word search work with no signal. The live service, past Sundays and audio need internet.', 'Gumagana ang pagbasa, paghanap ng numero at salita kahit walang signal. Kailangan ng internet ang live, nakaraang Linggo at audio.')}</p>
+    ${offline.error && !offline.syncing ? `<p class="err small">${esc(offline.error)}</p>` : ''}
+    <button class="btn sm" id="offNow" ${offline.syncing || !navigator.onLine ? 'disabled' : ''}>${T('Update now', 'I-update ngayon')}</button>`;
+}
 export function viewSettings(main) {
   const draw = () => {
     main.innerHTML = `<h1>${T('Text size and theme', 'Laki ng letra at tema')}</h1>
@@ -379,6 +389,7 @@ export function viewSettings(main) {
       <p class="muted small">${T('Tip: pinch the words with two fingers to make them bigger or smaller.', 'Tip: ipitin ang mga salita ng dalawang daliri para lumaki o lumiit.')}</p>
       <div class="lyrics" style="margin-top:6px"><div class="block"><span class="lbl">${T('Sample', 'Halimbawa')}</span><span class="ln">Amazing grace, how sweet the sound</span><span class="ln">Biyayang kahanga-hanga!</span></div></div>
     </div>
+    <div class="card" id="offCard">${offlineCard()}</div>
     <div class="card">
       <div class="f" style="margin-top:0">${T('Theme', 'Tema')}</div>
       <div class="seg" role="group">${[['dark', T('Dark', 'Madilim')], ['light', T('Light', 'Maliwanag')], ['auto', T('Phone setting', 'Ayon sa phone')]].map(([k, v]) => `<button data-t="${k}" aria-pressed="${prefs.theme === k}">${v}</button>`).join('')}</div>
@@ -391,7 +402,11 @@ export function viewSettings(main) {
     $('#bg').onclick = () => { setScale(prefs.scale + 0.1); draw(); };
     $$('[data-t]').forEach((b) => b.onclick = () => { prefs.theme = b.dataset.t; savePrefs(); applyTheme(); draw(); });
     $$('[data-l]').forEach((b) => b.onclick = () => { prefs.lang = b.dataset.l; savePrefs(); document.dispatchEvent(new CustomEvent('lang')); draw(); });
+    const on = $('#offNow'); if (on) on.onclick = () => syncOffline(true);
     $('#mk').onchange = (e) => { prefs.marks = e.target.checked; savePrefs(); };
   };
   draw();
+  const onSync = () => { const c = $('#offCard'); if (c) { c.innerHTML = offlineCard(); const b = $('#offNow'); if (b) b.onclick = () => syncOffline(true); } };
+  document.addEventListener('offline-synced', onSync);
+  return () => document.removeEventListener('offline-synced', onSync);
 }

@@ -2,11 +2,11 @@
 import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
   live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
-  watchAdmin, applyAdminChange, APP_V,
-} from './core.js?v=17i';
-window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17i';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17i';
+  watchAdmin, applyAdminChange, APP_V, loadOffline, syncOffline, offline,
+} from './core.js?v=17j';
+window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V, offline, syncOffline };
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17j';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17j';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');
@@ -239,7 +239,10 @@ window.addEventListener('hashchange', route);
   applyTheme();
   renderTeamNav();
   main.innerHTML = '<div class="spinner"></div>';
+  await loadOffline();
   try { await loadBasics(); } catch (e) { console.error(e); }
+  setTimeout(() => syncOffline(), 2500);
+  window.addEventListener('online', () => syncOffline(true));
   refreshMe().then(() => { const r = parse().parts[0]; if (TEAM_ROUTES.includes(r)) route(); });
   subscribe('wh-live-now', 'now');
   await refreshLiveNow();
@@ -257,7 +260,7 @@ window.addEventListener('hashchange', route);
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-    refreshLiveNow(); checkVersion();
+    refreshLiveNow(); checkVersion(); syncOffline();
     if (hiddenAt && Date.now() - hiddenAt > 20000) applyAdminChange(['*']);
   });
   setTimeout(checkVersion, 3000);

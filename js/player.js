@@ -2,7 +2,7 @@
 // Church audio only, from the private wh-audio storage: Piano (Trinity Hymnal MIDI accompaniment
 // rendered to MP3) and Sung (the church's sung recordings). Plays in the background and on a locked
 // phone. Every open starts muted at volume 0.
-import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17i';
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17j';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 let el = null, audio = null;
