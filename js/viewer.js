@@ -3,9 +3,9 @@ import {
   sb, $, $$, esc, debounce, toast, go, fmtDate, fmtTime, manilaToday, addDays, prefs, savePrefs, applyTheme, setScale,
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
-  groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline,
-} from './core.js?v=17k';
-import { listenButton, openPlayer, playingId } from './player.js?v=17k';
+  groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline, hasRole,
+} from './core.js?v=17l';
+import { listenButton, openPlayer, playingId } from './player.js?v=17l';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -43,39 +43,69 @@ function lineupList(snap, opts = {}) {
 }
 
 /* ---------- HOME ---------- */
-let lastQuery = '';
+let lastQuery = '', kalebOnly = false, kalebCache = null;
+/** Hymns that have a Kaleb Brasee piano video (admins only). */
+async function kalebHymns() {
+  if (kalebCache && Date.now() - kalebCache.at < 10 * 60e3) return kalebCache;
+  let list = [];
+  const lib = offline.lib && offline.lib.hymns;
+  if (navigator.onLine || !lib) {
+    const { data: d, error } = await sb.from('wh_hymns').select('id,title_en,title_tl,numbers,languages,media->piano').not('media->piano', 'is', null).limit(2000);
+    if (error) throw error;
+    list = d || [];
+  } else list = Object.values(lib).filter((h) => h.media && h.media.piano);
+  const key = (h) => { const m = mainNum(h.numbers || {}, 'en'); return m ? (m.book === 'church' ? 0 : 1) * 1e5 + (+m.n || 0) : 9e5; };
+  const rows = list.map(({ id, title_en, title_tl, numbers, languages }) => ({ id, title_en, title_tl, numbers: numbers || {}, languages: languages || [] }))
+    .sort((a, b) => key(a) - key(b) || (a.title_en || '').localeCompare(b.title_en || ''));
+  kalebCache = { at: Date.now(), rows, ids: new Set(rows.map((r) => r.id)) };
+  return kalebCache;
+}
 export async function viewHome(main) {
   main.innerHTML = `
     <div id="liveSlot"></div>
     <label class="sr-only" for="q">${T('Search hymns', 'Maghanap ng himno')}</label>
     <div class="search">${searchIcon}<input id="q" type="search" autocomplete="off" enterkeyhint="search"
       placeholder="${T('Hymn number or words', 'Numero o salita ng himno')}" value="${esc(lastQuery)}"></div>
+    <div id="filterSlot"></div>
     <div id="results"></div>
     <div id="homeRest"></div>`;
   renderLiveSlot();
   const off = onSnapshot(() => renderLiveSlot());
   const q = $('#q'), res = $('#results'), rest = $('#homeRest');
   let token = 0;
+  const drawFilter = () => {
+    const slot = $('#filterSlot'); if (!slot) return;
+    if (!hasRole('admin')) { slot.innerHTML = ''; if (kalebOnly) { kalebOnly = false; run(); } return; }
+    slot.innerHTML = `<div class="fchips"><button class="fchip" id="fKaleb" aria-pressed="${kalebOnly}">🎹 ${T('Kaleb piano', 'Piano ni Kaleb')}</button></div>`;
+    $('#fKaleb').onclick = () => { kalebOnly = !kalebOnly; drawFilter(); run(); };
+  };
   const run = async () => {
     const v = q.value; lastQuery = v; const my = ++token;
-    if (!v.trim()) { res.innerHTML = ''; rest.hidden = false; return; }
+    if (!v.trim() && !kalebOnly) { res.innerHTML = ''; rest.hidden = false; return; }
     rest.hidden = true;
     const isNum = /^#?\d{1,4}$/.test(v.trim());
     if (!isNum) res.innerHTML = spinner;
     try {
-      const rows = await searchHymns(v);
+      let rows;
+      if (kalebOnly) {
+        const ks = await kalebHymns();
+        rows = v.trim() ? (await searchHymns(v)).filter((r) => ks.ids.has(r.id)) : ks.rows;
+      } else rows = await searchHymns(v);
       if (my !== token) return;
+      const link = (r) => (kalebOnly ? `#/h/${encodeURIComponent(r.id)}?src=kaleb` : undefined);
       res.innerHTML = rows.length
-        ? `<p class="muted small" style="margin:10px 4px">${rows.length} ${T(rows.length === 1 ? 'hymn' : 'hymns', 'himno')}</p><div class="list card" style="padding:4px">${rows.map((r) => resultRow(r)).join('')}</div>`
+        ? `<p class="muted small" style="margin:10px 4px">${rows.length} ${T(rows.length === 1 ? 'hymn' : 'hymns', 'himno')}</p><div class="list card" style="padding:4px">${rows.map((r) => resultRow(r, link(r))).join('')}</div>`
         : `<p class="muted" style="margin:16px 4px">${T('Nothing found. Try other words or a number.', 'Walang nahanap. Subukan ang ibang salita o numero.')}</p>`;
     } catch (e) { if (my === token) res.innerHTML = `<p class="err">${T('Search is not working right now.', 'Hindi gumagana ang paghahanap ngayon.')}</p>`; }
   };
   const runSoon = debounce(run, 220);
   q.addEventListener('input', () => (/^#?\d{1,4}$/.test(q.value.trim()) || !q.value.trim() ? run() : runSoon()));
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { run(); q.blur(); } });
-  if (lastQuery) run();
+  drawFilter();
+  if (lastQuery || kalebOnly) run();
   renderHomeRest(rest);
-  return () => off();
+  document.addEventListener('auth', drawFilter);
+  return () => { off(); document.removeEventListener('auth', drawFilter); };
 }
 
 function renderLiveSlot() {
@@ -153,7 +183,8 @@ export function renderHymnHTML(h, lang, opts = {}) {
 
 export async function viewHymn(main, id, q) {
   main.innerHTML = spinner;
-  const h = await getHymn(id).catch(() => null);
+  // Admins read the hymn fresh when online, so new Listen audio shows before the phone's saved copy refreshes.
+  const h = (hasRole('admin') && navigator.onLine ? await getHymn(id, true).catch(() => null) : null) || await getHymn(id).catch(() => null);
   if (!h) { main.innerHTML = `<p class="err">${T('Hymn not found.', 'Hindi nahanap ang himno.')}</p><a class="btn" href="#/">${T('Back', 'Bumalik')}</a>`; return; }
   let lang = pickLang(h, q.get('lang'));
   const ctx = await contextNav(q, id);
@@ -176,7 +207,7 @@ function wireListen(main, h) {
   const fresh = document.createElement('div'); fresh.innerHTML = listenButton(h);
   const nb = fresh.firstElementChild; if (!nb) { b.remove(); return; }
   b.replaceWith(nb);
-  nb.onclick = () => { if (playingId() !== h.id) openPlayer(h); };
+  nb.onclick = () => { if (playingId() !== h.id) openPlayer(h, new URLSearchParams((location.hash.split('?')[1]) || '').get('src') || undefined); };
 }
 
 /** Previous/next when a hymn is opened from a service day or a personal line-up. */

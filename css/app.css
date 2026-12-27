@@ -284,5 +284,14 @@ body:has(.livebar:not([hidden])) .player { padding-bottom: 6px; }
 .pl-seek { min-height: 36px; gap: 6px; }
 .pl-time { font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: center; }
 .pl-skip { font-size: .8rem; min-width: 44px; }
+.player.with-video { display: flex; gap: 10px; align-items: flex-start; }
+.pl-body { flex: 1; min-width: 0; }
+.pl-video { flex: 0 0 200px; width: 200px; height: 200px; border-radius: 10px; overflow: hidden; background: #000; }
+.pl-video iframe, .pl-video > div { width: 200px; height: 200px; display: block; border: 0; }
+@media (max-width: 560px) { .player.with-video { flex-direction: column; align-items: center; } .player.with-video .pl-body { width: 100%; } }
 .pl-hint { margin: 0 0 2px; font-size: .75rem; color: var(--muted); text-align: center; }
 body.screen-mode .player { display: none !important; }
+/* Admin filter chips under the search box */
+.fchips { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 2px 0; }
+.fchip { min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
+.fchip[aria-pressed="true"] { background: var(--gold-fill); color: var(--on-gold); border-color: var(--gold-fill); }

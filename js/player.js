@@ -1,30 +1,39 @@
 // Admin-only "Listen" player, docked at the bottom and kept across pages.
-// Church audio only, from the private wh-audio storage: Piano (Trinity Hymnal MIDI accompaniment
-// rendered to MP3) and Sung (the church's sung recordings). Plays in the background and on a locked
-// phone. Every open starts muted at volume 0.
-import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17k';
+// Church audio from the private wh-audio storage: Piano (Trinity Hymnal MIDI accompaniment rendered
+// to MP3) and Sung (the church's sung recordings), which keep playing on a locked phone. Kaleb piano is
+// Kaleb Brasee's YouTube video, shown as a visible 200x200 player (YouTube's minimum size), driven by
+// our own seek bar; it stops when the phone locks. Every open starts muted at volume 0.
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17l';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
-let el = null, audio = null;
+let el = null, audio = null, yt = null, ytTimer = null;
 const st = { hymn: null, src: null, vol: 0, muted: true, playing: false };
 let seeking = false;
 const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const isYT = () => st.src === 'kaleb';
+function curTime() { if (isYT()) return (yt && yt.getCurrentTime) ? yt.getCurrentTime() || 0 : 0; return audio ? audio.currentTime || 0 : 0; }
+function durTime() {
+  if (isYT()) return (yt && yt.getDuration) ? yt.getDuration() || 0 : 0;
+  return audio && isFinite(audio.duration) ? audio.duration : 0;
+}
 function showTime() {
-  if (!el || el.hidden || !audio) return;
+  if (!el || el.hidden) return;
   const pos = $('#plPos', el); if (!pos) return;
-  const d = isFinite(audio.duration) ? audio.duration : 0;
+  const d = durTime();
   pos.max = Math.floor(d); pos.disabled = !d;
-  if (!seeking) { pos.value = Math.floor(audio.currentTime || 0); $('#plCur', el).textContent = fmt(audio.currentTime); }
+  if (!seeking) { pos.value = Math.floor(curTime()); $('#plCur', el).textContent = fmt(curTime()); }
   $('#plDur', el).textContent = fmt(d);
 }
 function seekTo(t) {
-  if (!audio || !isFinite(audio.duration)) return;
-  audio.currentTime = Math.min(Math.max(0, t), audio.duration);
+  const d = durTime(); if (!d) return;
+  t = Math.min(Math.max(0, t), d);
+  if (isYT()) { if (yt && yt.seekTo) yt.seekTo(t, true); }
+  else if (audio) audio.currentTime = t;
   showTime();
 }
-function skip(n) { if (audio) seekTo((audio.currentTime || 0) + n); }
-const KEY = { piano: 'midi_audio', sung: 'sung_audio' };
-const LABEL = { piano: 'Piano', sung: () => T('Sung', 'Awit') };
+function skip(n) { seekTo(curTime() + n); }
+const KEY = { piano: 'midi_audio', sung: 'sung_audio', kaleb: 'piano' };
+const LABEL = { piano: 'Piano', sung: () => T('Sung', 'Awit'), kaleb: 'Kaleb' };
 const label = (s) => (typeof LABEL[s] === 'function' ? LABEL[s]() : LABEL[s]);
 
 // iPhone/iPad ignore audio.volume, so the slider is hidden there and only the mute button works.
@@ -32,7 +41,7 @@ const canSetVolume = (() => { try { const a = new Audio(); a.volume = 0.5; retur
 
 export function sourcesOf(h) {
   const m = (h && h.media) || {};
-  return Object.keys(KEY).filter((s) => m[KEY[s]] && m[KEY[s]].src);
+  return Object.keys(KEY).filter((s) => m[KEY[s]] && (s === 'kaleb' ? /^[\w-]{11}$/.test(m[KEY[s]].video_id || '') : m[KEY[s]].src));
 }
 export function canListen(h) { return hasRole('admin') && sourcesOf(h).length > 0; }
 export function playingId() { return st.hymn && st.hymn.id; }
@@ -59,7 +68,7 @@ export function closePlayer() {
   if (!el) return;
   stopAll();
   st.hymn = null; st.src = null; st.playing = false;
-  el.hidden = true; el.innerHTML = '';
+  el.hidden = true; el.innerHTML = ''; el.classList.remove('with-video');
   document.body.classList.remove('has-player'); document.body.style.removeProperty('--ph');
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   document.dispatchEvent(new CustomEvent('player'));
@@ -86,12 +95,16 @@ function build() {
 
 function credit() {
   const m = st.hymn.media[KEY[st.src]];
+  if (st.src === 'kaleb') return `<a href="https://www.youtube.com/@kbrasee" target="_blank" rel="noopener">${T('Piano by Kaleb', 'Piano ni Kaleb')}</a>`;
   if (m.credit) return esc(m.credit);
   return st.src === 'piano' ? `${T('Trinity Hymnal piano', 'Piano ng Trinity Hymnal')} ${esc(m.number)}` : T('Sung recording', 'Inawit na recording');
 }
 function draw() {
   const h = st.hymn, srcs = sourcesOf(h);
+  el.classList.toggle('with-video', isYT());
   el.innerHTML = `
+    ${isYT() ? '<div class="pl-video"><div id="plYT"></div></div>' : ''}
+    <div class="pl-body">
     <div class="pl-row">
       <button class="icon-btn pl-play" id="plPlay" aria-label="${st.playing ? T('Pause', 'Ihinto') : T('Play', 'I-play')}">${st.playing ? '❚❚' : '▶'}</button>
       <div class="pl-info grow"><b>${esc(hymnTitle(h, 'en'))}</b><span>${credit()}</span></div>
@@ -108,9 +121,10 @@ function draw() {
       ${srcs.length > 1 ? `<div class="seg" role="group" aria-label="${T('Sound', 'Tunog')}">${srcs.map((s) =>
         `<button data-src="${s}" aria-pressed="${s === st.src}">${label(s)}</button>`).join('')}</div>` : `<span class="small muted">${label(st.src)}</span>`}
       <button class="icon-btn pl-mute${st.muted ? ' on' : ''}" id="plMute" aria-pressed="${st.muted}" aria-label="${st.muted ? T('Sound is off. Turn on', 'Walang tunog. Buksan') : T('Mute', 'I-mute')}">${st.muted ? '🔇' : '🔊'}</button>
-      ${canSetVolume ? `<input type="range" id="plVol" min="0" max="100" step="5" value="${st.muted ? 0 : st.vol}" aria-label="${T('Volume', 'Lakas')}" class="grow">` : '<span class="grow"></span>'}
+      ${(canSetVolume || isYT()) ? `<input type="range" id="plVol" min="0" max="100" step="5" value="${st.muted ? 0 : st.vol}" aria-label="${T('Volume', 'Lakas')}" class="grow">` : '<span class="grow"></span>'}
     </div>
-    ${st.muted ? `<p class="pl-hint">${T('Starts with no sound. Turn it up when you are ready.', 'Walang tunog sa simula. Lakasan kapag handa na.')}</p>` : ''}`;
+    ${st.muted ? `<p class="pl-hint">${T('Starts with no sound. Turn it up when you are ready.', 'Walang tunog sa simula. Lakasan kapag handa na.')}</p>` : ''}
+    </div>`;
   $('#plPlay', el).onclick = () => (st.playing ? pause() : play());
   $('#plClose', el).onclick = closePlayer;
   $('#plMute', el).onclick = () => setMuted(!st.muted);
@@ -145,9 +159,37 @@ function showError() {
 /* ---------- audio ---------- */
 function stopAll() {
   if (audio) { try { audio.pause(); } catch {} audio.removeAttribute('src'); audio.load(); }
+  if (yt) { try { yt.stopVideo(); yt.destroy(); } catch {} yt = null; }
+  if (ytTimer) { clearInterval(ytTimer); ytTimer = null; }
   st.playing = false;
 }
+function loadYTApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  return new Promise((res) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); res(); };
+    if (!document.getElementById('ytapi')) {
+      const sc = document.createElement('script'); sc.id = 'ytapi'; sc.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(sc);
+    }
+  });
+}
+async function startYT() {
+  const id = st.hymn.media.piano.video_id, forId = st.hymn.id;
+  await loadYTApi();
+  if (st.hymn?.id !== forId || !isYT() || !$('#plYT', el)) return;
+  yt = new window.YT.Player('plYT', {
+    host: 'https://www.youtube.com', videoId: id, width: 200, height: 200,
+    playerVars: { autoplay: 1, mute: 1, playsinline: 1, rel: 0, origin: location.origin },
+    events: {
+      onReady: (e) => { e.target.mute(); e.target.setVolume(0); e.target.playVideo(); showTime(); },
+      onStateChange: (e) => { st.playing = e.data === 1 || e.data === 3; refreshControls(); showTime(); },
+      onError: () => showError(),
+    },
+  });
+  ytTimer = setInterval(showTime, 500);
+}
 async function start() {
+  if (isYT()) return startYT();
   if (!audio) {
     audio = document.createElement('audio');
     audio.preload = 'auto'; audio.setAttribute('playsinline', '');
@@ -179,8 +221,14 @@ async function start() {
   audio.play().catch(() => { st.playing = false; refreshControls(); });
 }
 
-function play() { if (audio && audio.src) audio.play().catch(() => {}); }
-function pause() { if (audio) audio.pause(); }
+function play() {
+  if (isYT()) { if (yt && yt.playVideo) yt.playVideo(); return; }
+  if (audio && audio.src) audio.play().catch(() => {});
+}
+function pause() {
+  if (isYT()) { if (yt && yt.pauseVideo) yt.pauseVideo(); return; }
+  if (audio) audio.pause();
+}
 function setMuted(m) {
   st.muted = m;
   if (!m && st.vol === 0) st.vol = 40; // the person asked for sound, so give a moderate level
@@ -191,6 +239,12 @@ function setVolume(v) {
   apply(); refreshControls();
 }
 function apply() {
+  if (isYT()) {
+    if (!yt || !yt.setVolume) return;
+    yt.setVolume(st.muted ? 0 : st.vol);
+    if (st.muted) yt.mute(); else yt.unMute();
+    return;
+  }
   if (!audio) return;
   audio.muted = st.muted;
   if (canSetVolume) audio.volume = st.muted ? 0 : st.vol / 100;
