@@ -4,8 +4,8 @@ import {
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet,
-} from './core.js?v=17g';
-import { listenButton, openPlayer, playingId } from './player.js?v=17g';
+} from './core.js?v=17h';
+import { listenButton, openPlayer, playingId } from './player.js?v=17h';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';

@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=17g';
+} from './core.js?v=17h';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -709,7 +709,7 @@ function numText(numbers, lang) { const m = mainNum(numbers, lang); return m ? `
 export async function viewAdmin(main, q) {
   if (!needRole(main, ['admin'], 'Admin')) return;
   const tab = q.get('t') || 'team';
-  const tabs = [['team', T('Team', 'Team')], ['hymns', T('Hymns', 'Mga himno')], ['books', T('Hymnbooks', 'Mga aklat')], ['times', T('Service times', 'Oras ng pagsamba')]];
+  const tabs = [['team', T('Team', 'Team')], ['hymns', T('Hymns', 'Mga himno')], ['books', T('Hymnbooks', 'Mga aklat')], ['times', T('Service times', 'Oras ng pagsamba')], ['audio', T('Audio files', 'Mga audio')]];
   main.innerHTML = `<h1>Admin</h1><div class="tabs">${tabs.map(([k, v]) => `<button data-t="${k}" aria-pressed="${k === tab}">${v}</button>`).join('')}</div><div id="ap">${spinner}</div>`;
   $$('[data-t]').forEach((b) => b.onclick = () => go('#/admin?t=' + b.dataset.t));
   const ap = $('#ap');
@@ -717,6 +717,39 @@ export async function viewAdmin(main, q) {
   if (tab === 'books') return adminBooks(ap);
   if (tab === 'times') return adminTimes(ap);
   if (tab === 'hymns') return adminHymns(ap, q.get('id'));
+  if (tab === 'audio') return adminAudio(ap);
+}
+
+/** Private piano audio (admins only): upload MP3s, or zips of MP3s, into the wh-audio storage bucket. */
+async function adminAudio(ap) {
+  const B = sb.storage.from('wh-audio');
+  const list = async () => { const { data: d } = await B.list('trinity', { limit: 1000 }); return (d || []).filter((f) => /\.mp3$/i.test(f.name)); };
+  const files = await list();
+  ap.innerHTML = `<div class="card"><b>${T('Private piano audio', 'Pribadong audio ng piano')}</b>
+    <p class="muted small">${T('Only admins can play these, inside the app. Name files like th-460.mp3 (Trinity Hymnal number). A .zip of MP3 files also works.', 'Admin lang ang makakapakinig, sa loob ng app. Pangalanan tulad ng th-460.mp3 (numero sa Trinity Hymnal). Puwede rin ang .zip ng mga MP3.')}</p>
+    <p id="acount">${files.length} ${T('files stored', 'file na naka-save')}</p>
+    <label class="btn primary" for="afile" style="display:inline-block">${T('Choose MP3 or zip files', 'Pumili ng MP3 o zip')}</label>
+    <input id="afile" type="file" accept=".mp3,.zip,audio/mpeg,application/zip" multiple class="sr-only">
+    <div id="alog" class="small" style="margin-top:10px"></div></div>`;
+  const log = $('#alog', ap), inp = $('#afile', ap);
+  const put = async (name, blob) => {
+    const clean = name.split('/').pop().toLowerCase();
+    if (!/\.mp3$/.test(clean)) return;
+    const { error } = await B.upload('trinity/' + clean, blob, { upsert: true, contentType: 'audio/mpeg', cacheControl: '31536000' });
+    log.insertAdjacentHTML('afterbegin', `<div class="${error ? 'err' : ''}">${error ? '✕' : '✓'} ${esc(clean)}${error ? ' ' + esc(error.message) : ''}</div>`);
+  };
+  inp.onchange = async () => {
+    const chosen = [...inp.files]; inp.value = '';
+    for (const f of chosen) {
+      if (/\.zip$/i.test(f.name)) {
+        const { unzipSync } = await import('https://esm.sh/fflate@0.8.2');
+        const entries = unzipSync(new Uint8Array(await f.arrayBuffer()));
+        for (const [n, bytes] of Object.entries(entries)) await put(n, new Blob([bytes], { type: 'audio/mpeg' }));
+      } else await put(f.name, f);
+    }
+    $('#acount', ap).textContent = `${(await list()).length} ${T('files stored', 'file na naka-save')}`;
+    toast(T('Upload finished', 'Tapos na ang upload'));
+  };
 }
 
 async function adminTeam(ap) {

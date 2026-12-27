@@ -1,7 +1,7 @@
 // Admin-only "Listen" player, docked at the bottom and kept across pages.
 // Sources per hymn: Piano (Kaleb Brasee's YouTube video, official embed) and MIDI (Trinity Hymnal
 // accompaniment rendered to MP3, plays in the background). Every open starts muted at volume 0.
-import { $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17g';
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17h';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const YT_HOST = 'https://www.youtube.com';
@@ -110,6 +110,10 @@ function refreshControls() {
   document.dispatchEvent(new CustomEvent('player'));
 }
 
+function showError() {
+  const i = el && $('.pl-info span', el); if (i) i.textContent = T('This audio could not be loaded.', 'Hindi ma-load ang audio.');
+}
+
 /* ---------- sources ---------- */
 function start() {
   if (st.src === 'piano') startYT(); else startMidi();
@@ -144,7 +148,7 @@ function startYT() {
     });
   }));
 }
-function startMidi() {
+async function startMidi() {
   if (!audio) {
     audio = document.createElement('audio');
     audio.preload = 'auto'; audio.setAttribute('playsinline', '');
@@ -154,7 +158,12 @@ function startMidi() {
     document.body.appendChild(audio);
   }
   audio.muted = true; audio.volume = 0;
-  audio.src = st.hymn.media.midi_audio.src;
+  const m = st.hymn.media.midi_audio, forId = st.hymn.id;
+  if (m.storage) {
+    const { data: d, error } = await sb.storage.from(m.storage).createSignedUrl(m.src, 6 * 3600);
+    if (error || !d || st.hymn?.id !== forId || st.src !== 'midi') { if (error) showError(); return; }
+    audio.src = d.signedUrl;
+  } else audio.src = m.src;
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: hymnTitle(st.hymn, 'en'), artist: 'Trinity Hymnal piano', album: 'MGBC Hymns', artwork: [{ src: 'img/icon-192.png', sizes: '192x192', type: 'image/png' }] });
     navigator.mediaSession.setActionHandler('play', play);
