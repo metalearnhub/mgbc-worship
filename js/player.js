@@ -3,7 +3,7 @@
 // to MP3) and Sung (the church's sung recordings), which keep playing on a locked phone. Kaleb piano is
 // Kaleb Brasee's YouTube video, shown as a visible 200x200 player (YouTube's minimum size), driven by
 // our own seek bar; it stops when the phone locks. Every open starts muted at volume 0.
-import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17m';
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17n';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 let el = null, audio = null, yt = null, ytTimer = null;
@@ -153,7 +153,8 @@ function refreshControls() {
 }
 
 function showError() {
-  const i = el && $('.pl-info span', el); if (i) i.textContent = T('This audio could not be loaded.', 'Hindi ma-load ang audio.');
+  const i = el && $('.pl-info span', el); if (!i) return;
+  i.textContent = isYT() ? T('This video won’t play here. Try Piano or Sung.', 'Hindi mapatugtog ang video dito. Subukan ang Piano o Sung.') : T('This audio could not be loaded.', 'Hindi ma-load ang audio.');
 }
 
 /* ---------- audio ---------- */
