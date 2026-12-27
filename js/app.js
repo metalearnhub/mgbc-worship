@@ -3,10 +3,10 @@ import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
   live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
   watchAdmin, applyAdminChange, APP_V,
-} from './core.js?v=17e';
+} from './core.js?v=17f';
 window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17e';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17e';
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17f';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17f';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');

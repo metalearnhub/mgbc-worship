@@ -1,10 +1,10 @@
 // Admin-only "Listen" player, docked at the bottom and kept across pages.
 // Sources per hymn: Piano (Kaleb Brasee's YouTube video, official embed) and MIDI (Trinity Hymnal
 // accompaniment rendered to MP3, plays in the background). Every open starts muted at volume 0.
-import { $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17e';
+import { $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17f';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
-const YT_HOST = 'https://www.youtube-nocookie.com';
+const YT_HOST = 'https://www.youtube.com';
 let el = null, yt = null, ytReady = null, audio = null;
 const st = { hymn: null, src: null, vol: 0, muted: true, playing: false };
 
@@ -136,7 +136,7 @@ function startYT() {
     if (!$('#plYT', el)) return;
     yt = new window.YT.Player('plYT', {
       host: YT_HOST, videoId: id, width: '100%', height: '100%',
-      playerVars: { autoplay: 1, mute: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+      playerVars: { autoplay: 1, mute: 1, playsinline: 1, rel: 0, origin: location.origin },
       events: {
         onReady: (e) => { e.target.mute(); e.target.setVolume(0); e.target.playVideo(); res(); },
         onStateChange: (e) => { st.playing = e.data === 1 || e.data === 3; refreshControls(); },

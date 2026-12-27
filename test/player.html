@@ -1,15 +1,15 @@
 <!DOCTYPE html><html lang="en" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Player test</title>
-<link rel="stylesheet" href="../css/app.css?v=17e"></head>
+<link rel="stylesheet" href="../css/app.css?v=17f"></head>
 <body><main id="main" style="padding:16px"><h1>Player test</h1><p id="out">loading</p>
 <button class="btn" id="a">Open Amazing Grace (Piano + MIDI)</button> <button class="btn" id="b">Open MIDI only</button></main>
 <div class="livebar" id="livebar" hidden></div><div class="toast" id="toast"></div>
 <script src="../js/supabase.js?v=2.121.0"></script>
 <script type="module">
-import { auth } from '../js/core.js?v=17e';
-import { openPlayer } from '../js/player.js?v=17e';
+import { auth } from '../js/core.js?v=17f';
+import { openPlayer } from '../js/player.js?v=17f';
 auth.me = { roles: ['admin'] };
-const ag = { id: 'amazing-grace', title_en: 'Amazing Grace', media: { piano: { video_id: 'KI33ItOO_M4', by: 'Kaleb Brasee' }, midi_audio: { book: 'trinity', number: 460, src: 'tone.mp3' } } };
+const ag = { id: 'amazing-grace', title_en: 'Amazing Grace', media: { piano: { video_id: new URLSearchParams(location.search).get('v') || 'KI33ItOO_M4', by: 'Kaleb Brasee' }, midi_audio: { book: 'trinity', number: 460, src: 'tone.mp3' } } };
 const one = { id: 'test-tone', title_en: 'Test tone', media: { midi_audio: { book: 'trinity', number: 0, src: 'tone.mp3' } } };
 document.getElementById('a').onclick = () => openPlayer(ag);
 document.getElementById('b').onclick = () => openPlayer(one);
