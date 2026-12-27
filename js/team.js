@@ -346,7 +346,7 @@ export async function viewLeader(main, q) {
     };
     $$('[data-il]', out).forEach((b) => b.onclick = () => { dateLang = b.dataset.il; $$('[data-il]', out).forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); });
     $('#ct').onclick = async () => {
-      const txt = lineupText(imageSnap(), dateLang, link);
+      const txt = lineupText(imageSnap());
       try { await navigator.clipboard.writeText(txt); }
       catch { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
       toast(T('Line-up copied as text', 'Nakopya ang line-up'));
@@ -359,25 +359,35 @@ export async function viewLeader(main, q) {
   return () => { document.removeEventListener('admin-changed', onAdmin); offSnap(); main.removeEventListener('focusout', onBlur); if (topic) unsubscribe(topic); };
 }
 
-/* The line-up as plain text, for pasting into a group chat. */
-export function lineupText(snap, lang = 'en', link = null) {
-  const out = ['MOLINO GRACE BIBLE CHURCH', fmtDate(snap.service.service_date, lang), ''];
+/* The line-up as plain text, in the church's own group-chat format:
+   Sunday School
+   29 Biyayang Kahanga-hanga (Amazing Grace)
+
+   Morning Service
+   78 #70 Praise, My Soul, the King of Heaven */
+const TEXT_HEADS = { sunday_school: 'Sunday School', morning: 'Morning Service', afternoon: 'Afternoon Service' };
+export function lineupText(snap) {
+  const parts = [];
   for (const g of groupItems(snap)) {
-    const head = [sectionLabelLang(g.key, g.label, lang).toUpperCase(), fmtTime(g.starts_at), g.leader_name ? 'Leader: ' + g.leader_name : ''].filter(Boolean).join(' · ');
-    out.push(head);
+    const lines = [];
     for (const it of g.items) {
-      const ilang = it.language || 'en';
-      if (it.kind === 'scripture') { out.push('📖 ' + (it.scripture_ref || it.title || '')); continue; }
-      const m = mainNum(it.numbers, ilang);
-      const title = hymnTitle({ title_en: it.title_en, title_tl: it.title_tl, title: it.title }, ilang);
-      const extra = (data.books || []).filter((b) => it.numbers && it.numbers[b.key] && (!m || b.key !== m.book)).map((b) => `${bookShort(b.key)} ${it.numbers[b.key]}`).join(' · ');
-      const num = m ? (m.book === 'church' ? m.n : `${bookShort(m.book)} ${m.n}`) : '';
-      out.push(`${num ? num + '. ' : '• '}${title}${extra ? ` (${extra})` : ''}`);
+      if (it.kind === 'scripture') { lines.push(it.scripture_ref || it.title || ''); continue; }
+      const nums = it.numbers || {};
+      if (it.language === 'tl') {
+        const n = nums.himnaryong_filipino || nums.church || '';
+        const tl = it.title_tl || it.title || it.title_en || '';
+        const en = it.title_en && it.title_en !== tl ? ` (${it.title_en})` : '';
+        lines.push(`${n ? n + ' ' : ''}${tl}${en}`);
+      } else {
+        const n = nums.church || '';
+        const second = nums.bracket_unidentified ? `#${nums.bracket_unidentified} ` : '';
+        lines.push(`${n ? n + ' ' : ''}${second}${it.title_en || it.title || it.title_tl || ''}`);
+      }
     }
-    out.push('');
+    const head = TEXT_HEADS[g.key] || sectionLabelLang(g.key, g.label, 'en');
+    parts.push(head + '\n' + lines.join('\n\n'));
   }
-  if (link) out.push((lang === 'tl' ? 'Sumabay sa awit: ' : 'Follow along: ') + link);
-  return out.join('\n').trim();
+  return parts.join('\n\n');
 }
 
 /* Draw the branded line-up image (PNG blob). */
