@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=17b';
+} from './core.js?v=17c';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -547,7 +547,16 @@ export async function viewPresent(main, q) {
     bindHead();
     const allItems = groupItems(snap).flatMap((g) => g.items);
     $$('[data-open]').forEach((b) => b.onclick = () => present(b.dataset.open, 0, b.dataset.l || null));
-    $$('[data-done]').forEach((b) => b.onclick = async () => { const { error } = await sb.from('wh_service_items').update({ status: 'done' }).eq('id', b.dataset.done); if (error) toast(error.message); load(); });
+    $$('[data-done]').forEach((b) => b.onclick = async () => {
+      const { error } = await sb.from('wh_service_items').update({ status: 'done' }).eq('id', b.dataset.done);
+      if (error) { toast(error.message); return load(); }
+      if (b.dataset.done === L.item_id) {
+        // The sung hymn closes on every phone and the projector goes blank until you tap Show again.
+        const { error: e2 } = await sb.rpc('wh_present', { p_service: sid, p_item: null, p_order_index: 0, p_line: null, p_language: null, p_blank: false });
+        if (e2) toast(e2.message); else toast(T('Marked as sung. Viewers see today’s hymns until you show the next one.', 'Naawit na. Makikita ng viewers ang mga himno ngayon hanggang may ipakita ka.'));
+      }
+      load();
+    });
     $$('[data-oi]').forEach((b) => b.onclick = () => present(L.item_id, +b.dataset.oi, lang));
     $$('[data-pl]').forEach((b) => b.onclick = () => present(L.item_id, L.order_index || 0, b.dataset.pl));
     const nx = $('#next'); if (nx) nx.onclick = () => {

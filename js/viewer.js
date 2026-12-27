@@ -4,7 +4,7 @@ import {
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet,
-} from './core.js?v=17b';
+} from './core.js?v=17c';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -212,7 +212,10 @@ export async function viewLive(main) {
     const head = `<div class="live-strip"><span class="live-tag"><i class="dot"></i> LIVE</span>
       <span class="grow">${esc(item ? (item.kind === 'hymn' ? hymnTitle(item, lang) : (item.scripture_ref || item.title)) : fmtDate(s.service.service_date))}</span>${L.blank ? `<span class="muted small">${T('screen cleared', 'blangko')}</span>` : ''}</div>`;
     let body = '';
-    if (!item) body = `<div class="card"><p class="t1">${T('The service is starting.', 'Nagsisimula na ang pagsamba.')}</p><p class="muted">${T('The first hymn opens here when it is shown.', 'Bubukas dito ang unang himno kapag ipinakita na.')}</p></div>`;
+    const anySung = (s.items || []).some((i) => i.status === 'done');
+    if (!item) body = anySung
+      ? `<div class="card"><p class="t1">${T('No hymn is being sung right now.', 'Walang inaawit na himno ngayon.')}</p><p class="muted">${T('The next hymn opens here when it is shown.', 'Bubukas dito ang susunod na himno kapag ipinakita na.')}</p></div>`
+      : `<div class="card"><p class="t1">${T('The service is starting.', 'Nagsisimula na ang pagsamba.')}</p><p class="muted">${T('The first hymn opens here when it is shown.', 'Bubukas dito ang unang himno kapag ipinakita na.')}</p></div>`;
     else if (item.kind === 'hymn' && item.hymn_id) {
       const h = await getHymn(item.hymn_id).catch(() => null);
       if (live.snap !== s) { liveDrawn = null; return draw(); } // changed while loading

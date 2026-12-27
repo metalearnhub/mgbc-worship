@@ -3,10 +3,10 @@ import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
   live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
   watchAdmin, applyAdminChange, APP_V,
-} from './core.js?v=17b';
+} from './core.js?v=17c';
 window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17b';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17b';
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17c';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17c';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');
@@ -131,12 +131,12 @@ function updateLiveBar() {
   const r = parse().parts[0];
   if (!s || r === 'screen' || r === 'present') { bar.hidden = true; return; }
   const it = (s.items || []).find((i) => i.id === (s.live || {}).item_id);
-  const title = it ? (it.kind === 'hymn' ? hymnTitle(it, it.language) : (it.scripture_ref || it.title)) : T('The service is starting', 'Nagsisimula na ang pagsamba');
+  const title = it ? (it.kind === 'hymn' ? hymnTitle(it, it.language) : (it.scripture_ref || it.title)) : T('Today’s hymns', 'Mga himno ngayon');
   const onLive = r === 'live';
-  if (onLive && live.following) { bar.hidden = true; return; }
+  if (onLive && (live.following || !it)) { bar.hidden = true; return; }
   bar.hidden = false;
-  bar.innerHTML = `<span class="live-tag"><i class="dot"></i> LIVE</span><div class="grow"><b>${esc(title)}</b><span class="muted">${onLive ? T('You scrolled away', 'Lumayo ka sa kinakanta') : T('Now being sung', 'Inaawit ngayon')}</span></div>
-    <button class="btn sm" id="btl">${T('Back to live', 'Bumalik sa live')}</button>`;
+  bar.innerHTML = `<span class="live-tag"><i class="dot"></i> LIVE</span><div class="grow"><b>${esc(title)}</b><span class="muted">${!it ? T('The service is live', 'Live ang pagsamba') : onLive ? T('You scrolled away', 'Lumayo ka sa kinakanta') : T('Now being sung', 'Inaawit ngayon')}</span></div>
+    <button class="btn sm" id="btl">${it ? T('Back to live', 'Bumalik sa live') : T('See hymns', 'Tingnan')}</button>`;
   $('#btl').onclick = () => { if (onLive) { live.following = true; document.dispatchEvent(new CustomEvent('refollow')); updateLiveBar(); } else backToLive(); };
 }
 document.addEventListener('follow', updateLiveBar);
@@ -144,6 +144,8 @@ document.addEventListener('refollow', () => { const L = live.snap && live.snap.l
 
 onSnapshot((s) => {
   const L = s.live || {};
+  // Between hymns: the next Show opens on every phone again, even if it is the same hymn.
+  if (isLiveSnap(s) && !L.item_id) live.lastItem = null;
   if (live.snap && isLiveSnap(s) && live.snap.service.slug === s.service.slug && L.item_id && L.item_id !== live.lastItem) {
     // The presenter opened a new item during the live service: open it on every device.
     live.lastItem = L.item_id;
