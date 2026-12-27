@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=17n';
+} from './core.js?v=17p';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -480,6 +480,7 @@ export async function viewPresent(main, q) {
   if (!needRole(main, ['presenter', 'admin'], T('The presenter screen', 'Ang presenter screen'))) return;
   let date = q.get('d') || manilaToday();
   let snap = null, sid = null, slug = null, hymn = null, topic = null, busy = false;
+  let preview = null; // verse the presenter is reading on this screen only: { item, oi }
 
   const load = async () => {
     const { data: d, error } = await sb.rpc('wh_team_snapshot', { p_date: date });
@@ -534,7 +535,16 @@ export async function viewPresent(main, q) {
         <div class="row wrap"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
           <div class="t1" style="font-size:1.15rem">${esc(it.kind === 'hymn' ? hymnTitle(it, lang) : (it.scripture_ref || it.title))}</div></div>
           ${hymn && (hymn.languages || []).length > 1 ? `<div class="seg">${hymn.languages.map((l) => `<button data-pl="${l}" aria-pressed="${l === pickLang(hymn, lang)}">${l.toUpperCase()}</button>`).join('')}</div>` : ''}</div>
-        <div class="pres-blocks" style="margin-top:10px">${blocks.map((b, i) => `<button data-oi="${i}" class="${!L.blank && L.order_index === i ? 'cur' : ''}"><span class="lbl">${esc(blockLabel(b, pickLang(hymn, lang)))}</span>${esc(cleanLine(b.lines[0] || ''))}${b.lines.length > 1 ? ' …' : ''}${i === blocks.length - 1 && needsAmen(blocks) ? ' <span style="color:var(--gold-ink);font-weight:700">Amen</span>' : ''}</button>`).join('') || `<p class="muted">${T('No words for this item.', 'Walang titik ang item na ito.')}</p>`}</div>
+        ${(() => {
+          // The verse on the projector, in full, for the presenter to sing from.
+          const cb = !L.blank && blocks[L.order_index || 0];
+          return cb ? `<div class="pres-now"><span class="lbl">${T('On screen now', 'Nasa screen ngayon')} · ${esc(blockLabel(cb, pickLang(hymn, lang)))}</span>${cb.lines.map((l) => esc(cleanLine(l))).join('<br>')}${(L.order_index || 0) === blocks.length - 1 && needsAmen(blocks) ? '<br><b class="amen">Amen</b>' : ''}</div>` : '';
+        })()}
+        <div class="pres-blocks" style="margin-top:10px">${blocks.map((b, i) => {
+          const open = preview && preview.item === L.item_id && preview.oi === i;
+          return `<div class="pb-row"><button data-oi="${i}" class="${!L.blank && L.order_index === i ? 'cur' : ''}"><span class="lbl">${esc(blockLabel(b, pickLang(hymn, lang)))}</span>${esc(cleanLine(b.lines[0] || ''))}${b.lines.length > 1 ? ' …' : ''}${i === blocks.length - 1 && needsAmen(blocks) ? ' <span style="color:var(--gold-ink);font-weight:700">Amen</span>' : ''}</button><button class="pb-eye${open ? ' on' : ''}" data-pv="${i}" aria-expanded="${open}" aria-label="${T('Read this verse here only', 'Basahin dito lang')}">👁</button></div>
+            ${open ? `<div class="pb-prev"><span class="lbl">${T('Preview, not on the projector', 'Silip lang, wala sa projector')}</span>${b.lines.map((l) => esc(cleanLine(l))).join('<br>')}${i === blocks.length - 1 && needsAmen(blocks) ? '<br><b class="amen">Amen</b>' : ''}</div>` : ''}`;
+        }).join('') || `<p class="muted">${T('No words for this item.', 'Walang titik ang item na ito.')}</p>`}</div>
         <div class="pres-ctl"><button class="btn" id="prev">‹ ${T('Back', 'Balik')}</button><button class="btn" id="blank">${L.blank ? T('Show', 'Ipakita') : T('Clear', 'Blangko')}</button><button class="btn primary" id="next">${T('Next', 'Susunod')} ›</button></div>
       </div>` : ''}
       <h2>${T('Line-up', 'Line-up')}</h2>
@@ -558,6 +568,8 @@ export async function viewPresent(main, q) {
       load();
     });
     $$('[data-oi]').forEach((b) => b.onclick = () => present(L.item_id, +b.dataset.oi, lang));
+    // Preview only changes this screen; the projector and phones stay as they are.
+    $$('[data-pv]').forEach((b) => b.onclick = () => { const i = +b.dataset.pv; preview = preview && preview.item === L.item_id && preview.oi === i ? null : { item: L.item_id, oi: i }; draw(); });
     $$('[data-pl]').forEach((b) => b.onclick = () => present(L.item_id, L.order_index || 0, b.dataset.pl));
     const nx = $('#next'); if (nx) nx.onclick = () => {
       if (L.order_index < blocks.length - 1) return present(L.item_id, L.order_index + 1, lang);

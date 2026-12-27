@@ -295,3 +295,13 @@ body.screen-mode .player { display: none !important; }
 .fchips { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 2px 0; }
 .fchip { min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
 .fchip[aria-pressed="true"] { background: var(--gold-fill); color: var(--on-gold); border-color: var(--gold-fill); }
+
+/* Presenter: full words of the verse on screen, and a private preview of any verse */
+.pres-now { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--live); background: color-mix(in srgb, var(--live) 8%, var(--surface)); font-size: 1.15rem; line-height: 1.45; font-weight: 600; }
+.pres-now .lbl, .pb-prev .lbl { display: block; font-size: .72rem; font-weight: 800; color: var(--gold-ink); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+.pres-now .amen, .pb-prev .amen { color: var(--gold-ink); }
+.pres-blocks .pb-row { display: flex; gap: 8px; align-items: stretch; }
+.pres-blocks .pb-row > button[data-oi] { flex: 1; min-width: 0; }
+.pres-blocks .pb-eye { flex: 0 0 52px; padding: 0; text-align: center; font-size: 1.2rem; }
+.pres-blocks .pb-eye.on { border: 2px solid var(--gold-fill); background: var(--surface2); }
+.pb-prev { padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--gold-fill); background: var(--surface2); font-size: 1.1rem; line-height: 1.45; }
