@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=17';
+} from './core.js?v=17b';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -210,7 +210,8 @@ export async function viewLeader(main, q) {
         <div class="f">${T('Date', 'Petsa')}</div>
         <div class="datebtns">${sundays.map((d) => `<button data-d="${d}" aria-pressed="${d === date}"><b>${esc(fmtDate(d).replace(/, \d{4}$/, ''))}</b><span>${d.slice(0, 4)}</span></button>`).join('')}</div>
         <label class="btn sm datepick" style="margin-top:10px">📅 ${T('Choose another date', 'Pumili ng ibang petsa')}<input id="od" type="date" value="${date}" aria-label="${T('Choose another date', 'Pumili ng ibang petsa')}"></label>
-        <p class="t1" style="margin:12px 0 0">${esc(partLabel(part))} · ${esc(fmtDate(date))}</p>
+        <div class="row" style="margin:12px 0 0;align-items:center;gap:8px"><p class="t1 grow" style="margin:0">${esc(partLabel(part))} · ${esc(fmtDate(date))}</p>
+          ${secs.some((s) => (pick[s.key] || []).length) ? `<button class="btn sm" id="ctTop" aria-label="${T('Copy line-up as text', 'Kopyahin ang line-up bilang text')}">📋 ${T('Copy text', 'Kopyahin')}</button>` : ''}</div>
       </div>
       <div class="card"><div class="muted small">${T('Worship leader', 'Worship leader')}</div>
         ${isAdmin ? `<label class="sr-only" for="fu">${T('Worship leader', 'Worship leader')}</label><select id="fu">${team.map((m) => `<option value="${esc(m.user_id)}" ${m.user_id === forUser ? 'selected' : ''}>${esc(m.display_name)}${m.user_id === auth.me.user_id ? ' ' + T('(me)', '(ako)') : ''}</option>`).join('')}<option value="__typed" ${forUser === '__typed' ? 'selected' : ''}>✎ ${T('Type a name…', 'Mag-type ng pangalan…')}</option></select>
@@ -264,6 +265,7 @@ export async function viewLeader(main, q) {
       qi.addEventListener('input', () => (/^#?\d{1,4}$/.test(qi.value.trim()) ? run() : runD()));
     });
     $('#submit').onclick = submit;
+    const ctTop = $('#ctTop'); if (ctTop) ctTop.onclick = () => copyText();
     if (sent && sentMsg) $('#smsg').innerHTML = sentMsg;
     if (sent || (anySubmitted && loaded)) showShare();
   };
@@ -299,6 +301,12 @@ export async function viewLeader(main, q) {
     $('#shareOut').scrollIntoView({ behavior: 'smooth' });
   };
 
+  const copyText = async () => {
+    const txt = lineupText(imageSnap());
+    try { await navigator.clipboard.writeText(txt); }
+    catch { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    toast(T('Line-up copied as text', 'Nakopya ang line-up'));
+  };
   // The image shows exactly what is on screen for this part.
   const imageSnap = () => {
     const secs = partSecs().filter((s) => (pick[s.key] || []).length);
@@ -345,12 +353,7 @@ export async function viewLeader(main, q) {
       }
     };
     $$('[data-il]', out).forEach((b) => b.onclick = () => { dateLang = b.dataset.il; $$('[data-il]', out).forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); });
-    $('#ct').onclick = async () => {
-      const txt = lineupText(imageSnap());
-      try { await navigator.clipboard.writeText(txt); }
-      catch { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-      toast(T('Line-up copied as text', 'Nakopya ang line-up'));
-    };
+    $('#ct').onclick = () => copyText();
     $('#qrOn').onchange = (e) => { localStorage.setItem('mgbc.imgqr', e.target.checked ? 'on' : 'off'); render(); };
     await render();
   };
