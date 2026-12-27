@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=16';
+} from './core.js?v=17';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -463,7 +463,8 @@ export async function viewPresent(main, q) {
       <div class="card" id="projCard"><div class="row wrap"><b class="grow">🖥 ${T('Projector screen', 'Projector screen')}</b>${slug ? `<a class="btn sm" target="_blank" href="#/screen/${encodeURIComponent(slug)}">${T('Open', 'Buksan')}</a>` : ''}</div>
         <div class="seg" role="group" style="margin-top:8px" aria-label="${T('Projector theme', 'Tema ng projector')}">${[['dark', T('Dark screen', 'Madilim')], ['light', T('Light screen', 'Maliwanag')]].map(([k, v]) => `<button data-st="${k}" aria-pressed="${(data.screen.theme || 'dark') === k}">${v}</button>`).join('')}</div>
         <div class="checks" style="margin-top:8px"><label><input type="checkbox" data-so="title" ${data.screen.title ? 'checked' : ''}> ${T('Show hymn title', 'Ipakita ang pamagat')}</label>
-          <label><input type="checkbox" data-so="labels" ${data.screen.labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label></div>
+          <label><input type="checkbox" data-so="labels" ${data.screen.labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label>
+          <label><input type="checkbox" data-so="next" ${data.screen.next ? 'checked' : ''}> ${T('Show next verse faintly at the bottom, with a slide when you switch', 'Ipakita nang malabo ang susunod na talata sa ibaba, may slide sa paglipat')}</label></div>
         <p class="muted small" style="margin:6px 0 0">${T('Changes show on the projector right away.', 'Agad lalabas sa projector ang pagbabago.')}</p></div>
       <p class="t1" style="margin:10px 0 4px">${esc(fmtDate(date))}</p>`;
     if (!snap) { main.innerHTML = head + `<div class="card"><p>${T('No line-up has been sent for this day yet.', 'Wala pang naipadalang line-up para sa araw na ito.')}</p><a class="btn" href="#/leader?d=${date}">${T('Pick a line-up', 'Pumili ng line-up')}</a></div>`; bindHead(); return; }
@@ -561,11 +562,12 @@ export async function viewScreen(main, slug) {
   let snap = await getServiceSnapshot(slug).catch(() => null);
   const topic = 'wh-live-' + slug; subscribe(topic, 'slug');
   let tok = 0;
+  let shown = null; // what the screen showed last: { item, oi, next }
   const draw = async () => {
     const my = ++tok;
     const L = (snap && snap.live) || {};
     const it = snap && (snap.items || []).find((i) => i.id === L.item_id);
-    let inner = '', title = '';
+    let inner = '', title = '', nextHtml = '', oi = null;
     const opts = data.screen || {};
     if (it && !L.blank && snap.service.status !== 'ended') {
       if (it.kind === 'hymn' && it.hymn_id) {
@@ -577,19 +579,67 @@ export async function viewScreen(main, slug) {
           const i = L.order_index || 0; const b = blocks[i];
           const amen = needsAmen(blocks) && i === blocks.length - 1;
           if (b) inner = `<div class="s-text" id="st">${opts.labels ? `<span class="lbl">${esc(blockLabel(b, lang))}</span>` : ''}${b.lines.map((l) => esc(cleanLine(l))).join('<br>')}${amen ? '<br><span class="s-amen">Amen</span>' : ''}</div>`;
+          oi = i;
+          const nb = blocks[i + 1];
+          if (b && nb) nextHtml = nb.lines.slice(0, 2).map((l) => esc(cleanLine(l))).join('<br>');
           if (opts.title) title = `<div class="s-title"><span>${esc(hymnTitle(h, lang))}</span><span>${esc(numText(h.numbers, lang))}</span></div>`;
         }
       } else inner = `<div class="s-text" id="st">${esc(it.scripture_ref || it.title || '')}</div>`;
     }
     if (my !== tok) return;
-    main.innerHTML = `<div class="screen${opts.theme === 'light' ? ' light' : ''}" id="scr">${title}<div class="s-body">${inner}</div></div>`;
+    const cls = `screen${opts.theme === 'light' ? ' light' : ''}`;
+    if (!opts.next) {
+      main.innerHTML = `<div class="${cls}" id="scr">${title}<div class="s-body">${inner}</div></div>`;
+      fit(); shown = null; return;
+    }
+    // Next-verse layout: the verse a little smaller, the first lines of the next verse faint at the bottom.
+    const now = { item: it && it.id, oi, next: !!nextHtml };
+    const dir = shown && now.item && shown.item === now.item && oi !== null && shown.oi !== null
+      ? (oi === shown.oi + 1 ? 1 : oi === shown.oi - 1 ? -1 : 0) : 0;
+    const oldCur = $('#st'), oldNext = $('#sn');
+    const grab = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { el: el.cloneNode(true), r, fs: parseFloat(el.style.fontSize) || parseFloat(getComputedStyle(el).fontSize) }; };
+    const before = dir ? { cur: grab(oldCur), next: grab(oldNext) } : null;
+    main.innerHTML = `<div class="${cls} with-next" id="scr">${title}<div class="s-body">${inner}</div><div class="s-nextbox">${nextHtml ? `<div class="s-next" id="sn">${nextHtml}</div>` : ''}</div></div>`;
     fit();
+    shown = now;
+    if (!before || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cur = $('#st'), nxt = $('#sn'), scr = $('#scr'); if (!cur) return;
+    const fs = parseFloat(cur.style.fontSize) || 40;
+    const ghost = (g, z) => { if (!g) return null; const e = g.el; e.removeAttribute('id'); Object.assign(e.style, { position: 'fixed', left: g.r.left + 'px', top: g.r.top + 'px', width: g.r.width + 'px', margin: 0, fontSize: g.fs + 'px', zIndex: z, pointerEvents: 'none' }); scr.appendChild(e); return e; };
+    const rc = cur.getBoundingClientRect();
+    const T0 = { duration: 650, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'both' };
+    if (dir === 1) {
+      // The faint preview rises to the middle and becomes the verse; the old verse leaves upward.
+      const from = before.next ? before.next.r : { top: window.innerHeight, height: 0, left: rc.left, width: rc.width };
+      const dy = (from.top + from.height / 2) - (rc.top + rc.height / 2);
+      const sc = before.next ? Math.max(0.2, before.next.fs / fs) : 0.5;
+      cur.animate([{ transform: `translateY(${dy}px) scale(${sc})`, opacity: 0.3, filter: 'blur(1px)' }, { transform: 'none', opacity: 1, filter: 'none' }], T0);
+      const old = ghost(before.cur, 2);
+      if (old) old.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${-Math.max(rc.height * 0.6, window.innerHeight * 0.3)}px)`, opacity: 0 }], T0).onfinish = () => old.remove();
+      if (nxt) nxt.animate([{ transform: 'translateY(6vh)', opacity: 0 }, { transform: 'none', opacity: 0.32 }], { ...T0, delay: 200 });
+    } else {
+      // Going back: the verse comes down from above; the one that was showing shrinks into the preview.
+      cur.animate([{ transform: `translateY(${-Math.max(rc.height * 0.6, window.innerHeight * 0.3)}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], T0);
+      const old = ghost(before.cur, 2);
+      if (old && nxt) {
+        const rn = nxt.getBoundingClientRect(); const o = before.cur.r;
+        const dy = (rn.top + rn.height / 2) - (o.top + o.height / 2);
+        const sc = Math.max(0.2, (parseFloat(nxt.style.fontSize) || fs * 0.45) / before.cur.fs);
+        nxt.style.opacity = '0';
+        old.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${dy}px) scale(${sc})`, opacity: 0.3 }], T0).onfinish = () => { old.remove(); nxt.style.opacity = ''; };
+      } else if (old) old.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(10vh)' }], T0).onfinish = () => old.remove();
+    }
   };
   const fit = () => {
     const el = $('#st'); if (!el) return;
     const box = el.parentElement; let lo = 16, hi = 400;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; el.style.fontSize = mid + 'px'; if (el.scrollHeight > box.clientHeight * 0.94 || el.scrollWidth > box.clientWidth * 0.96) hi = mid; else lo = mid; }
     el.style.fontSize = lo + 'px';
+    const n = $('#sn'); if (n) {
+      // The preview is about half the verse size and never wider than the screen.
+      let f = Math.max(14, Math.round(lo * 0.5)); n.style.fontSize = f + 'px';
+      const nb = n.parentElement; while (f > 12 && (n.scrollHeight > nb.clientHeight || n.scrollWidth > nb.clientWidth * 0.96)) { f -= 2; n.style.fontSize = f + 'px'; }
+    }
   };
   const full = () => { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {}); };
   main.addEventListener('click', full);

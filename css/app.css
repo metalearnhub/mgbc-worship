@@ -248,3 +248,9 @@ img, canvas, svg { max-width: 100%; height: auto; }
   background: var(--gold, #d6a531); color: #1a120a; border: 0; border-radius: 999px; padding: 12px 20px; font: inherit; font-weight: 700;
   box-shadow: 0 6px 24px rgba(0,0,0,.35); cursor: pointer; max-width: calc(100vw - 32px); }
 body.screen-mode .update-pill { display: none; }
+
+/* Projector: optional faint next-verse preview */
+.screen.with-next .s-body { padding-bottom: 1vh; }
+.screen .s-nextbox { flex: 0 0 18vh; display: flex; align-items: flex-start; justify-content: center; padding: 0 5vw 3vh; overflow: hidden; text-align: center; }
+.screen .s-next { font-weight: 600; line-height: 1.25; opacity: .32; filter: blur(.6px); }
+.screen.light .s-next { opacity: .35; }
