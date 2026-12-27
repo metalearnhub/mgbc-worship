@@ -3,10 +3,10 @@ import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
   live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
   watchAdmin, applyAdminChange, APP_V,
-} from './core.js?v=17c';
+} from './core.js?v=17d';
 window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17c';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17c';
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=17d';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=17d';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');
@@ -173,6 +173,43 @@ async function redrawForAdmin() {
 document.addEventListener('admin-changed', redrawForAdmin);
 main.addEventListener('focusout', () => setTimeout(() => { if (adminPending && !typing()) redrawForAdmin(); }, 50));
 
+/* ---------- offer to install the app (at most once a day) ---------- */
+const INST = 'mgbc.installed', SNOOZE = 'mgbc.installSnooze';
+let installEvt = null, installTried = false;
+const todayPH = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+const runningInstalled = () => matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+if (runningInstalled()) localStorage.setItem(INST, '1');
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+window.addEventListener('appinstalled', () => { localStorage.setItem(INST, '1'); hideInstall(); });
+function hideInstall() { const el = $('#installCard'); if (el) el.remove(); }
+function maybeOfferInstall() {
+  if (installTried || localStorage.getItem(INST) || localStorage.getItem(SNOOZE) === todayPH() || runningInstalled()) return;
+  const r = parse().parts[0] || 'home';
+  if (TEAM_ROUTES.includes(r) || r === 'live' || (live.snap && isLiveSnap(live.snap))) return; // never during the service or on team screens
+  installTried = true;
+  localStorage.setItem(SNOOZE, todayPH()); // shown today: next offer is tomorrow
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios|edgios/i.test(navigator.userAgent);
+  const how = installEvt ? T('Open the hymns from your home screen, like an app.', 'Buksan ang mga himno mula sa home screen, parang app.')
+    : ios ? T('In Safari, tap Share ⬆, then “Add to Home Screen”.', 'Sa Safari, pindutin ang Share ⬆, tapos “Add to Home Screen”.')
+    : T('Open your browser menu ⋮ and tap “Install app” or “Add to Home screen”.', 'Buksan ang menu ⋮ ng browser at piliin ang “Install app” o “Add to Home screen”.');
+  const el = document.createElement('div'); el.id = 'installCard'; el.className = 'install-card'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', T('Install the app', 'I-install ang app'));
+  el.innerHTML = `<img src="img/icon-192.png" alt="" width="44" height="44"><div class="grow"><b>${T('Install MGBC Hymns', 'I-install ang MGBC Hymns')}</b><span>${esc(how)}</span>
+    <div class="row wrap" style="gap:8px;margin-top:8px">${installEvt ? `<button class="btn primary sm" id="instGo">${T('Install', 'I-install')}</button>` : ''}<button class="btn sm" id="instHave">${T('Already installed', 'Naka-install na')}</button></div></div>
+    <button class="mini" id="instX" aria-label="${T('Not now', 'Mamaya na')}">✕</button>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  const snooze = () => { el.classList.remove('show'); setTimeout(hideInstall, 250); };
+  $('#instX').onclick = snooze;
+  $('#instHave').onclick = () => { localStorage.setItem(INST, '1'); snooze(); toast(T('Got it. We won’t ask again on this device.', 'Sige, hindi na namin itatanong sa device na ito.')); };
+  const go2 = $('#instGo'); if (go2) go2.onclick = async () => { installEvt.prompt(); const c = await installEvt.userChoice.catch(() => null); installEvt = null; if (c && c.outcome === 'accepted') localStorage.setItem(INST, '1'); snooze(); };
+  // Swipe it away (sideways or down) to snooze until tomorrow.
+  let sx = 0, sy = 0, dx = 0, dy = 0;
+  el.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = dy = 0; el.style.transition = 'none'; }, { passive: true });
+  el.addEventListener('touchmove', (e) => { dx = e.touches[0].clientX - sx; dy = Math.max(0, e.touches[0].clientY - sy); el.style.transform = `translate(calc(-50% + ${dx}px), ${dy}px)`; el.style.opacity = String(Math.max(0.2, 1 - (Math.abs(dx) + dy) / 300)); }, { passive: true });
+  el.addEventListener('touchend', () => { el.style.transition = ''; if (Math.abs(dx) > 80 || dy > 60) snooze(); else { el.style.transform = ''; el.style.opacity = ''; } });
+}
+window.addEventListener('hashchange', () => { const r = parse().parts[0] || 'home'; if (TEAM_ROUTES.includes(r) || r === 'live') hideInstall(); else setTimeout(maybeOfferInstall, 1500); });
+
 /* ---------- every device on the same version ---------- */
 let updateShown = false;
 async function checkVersion() {
@@ -224,6 +261,7 @@ window.addEventListener('hashchange', route);
     if (hiddenAt && Date.now() - hiddenAt > 20000) applyAdminChange(['*']);
   });
   setTimeout(checkVersion, 3000);
+  setTimeout(maybeOfferInstall, 4000);
   setInterval(() => document.visibilityState === 'visible' && checkVersion(), 5 * 60000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
