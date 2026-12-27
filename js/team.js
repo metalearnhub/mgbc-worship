@@ -324,14 +324,16 @@ export async function viewLeader(main, q) {
       <div class="row wrap" style="margin-top:8px"><button class="btn grow" id="cp">${T('Copy link', 'Kopyahin ang link')}</button><button class="btn grow" id="sl" ${navigator.share ? '' : 'hidden'}>${T('Share link', 'Ibahagi ang link')}</button></div>
       <div class="row wrap" style="margin-top:16px"><b class="grow">${T('Line-up image', 'Larawan ng line-up')}</b>
       <div class="seg"><button data-il="en" aria-pressed="${dateLang === 'en'}">English</button><button data-il="tl" aria-pressed="${dateLang === 'tl'}">Tagalog</button></div></div>
+      <label class="row" style="margin-top:10px;gap:8px;cursor:pointer"><input type="checkbox" id="qrOn" ${localStorage.getItem('mgbc.imgqr') !== 'off' ? 'checked' : ''}> ${T('Include QR code in the image', 'Isama ang QR code sa larawan')}</label>
       <div id="imgBox" style="margin-top:10px">${spinner}</div>
-      <div class="row wrap" style="margin-top:10px"><button class="btn primary grow" id="dl">⬇ ${T('Download image', 'I-download')}</button><button class="btn grow" id="sh" hidden>${T('Share image', 'Ibahagi ang larawan')}</button></div></div>`;
+      <div class="row wrap" style="margin-top:10px"><button class="btn primary grow" id="dl">⬇ ${T('Download image', 'I-download')}</button><button class="btn grow" id="sh" hidden>${T('Share image', 'Ibahagi ang larawan')}</button></div>
+      <button class="btn wide" id="ct" style="margin-top:8px">📋 ${T('Copy line-up as text', 'Kopyahin ang line-up bilang text')}</button></div>`;
     $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(link); toast(T('Link copied', 'Nakopya ang link')); } catch { $('#lk').select(); document.execCommand('copy'); toast(T('Link copied', 'Nakopya ang link')); } };
     $('#sl').onclick = () => navigator.share({ title: 'MGBC Hymns · ' + fmtDate(date, dateLang), text: fmtDate(date, dateLang), url: link }).catch(() => {});
     const render = async () => {
       const snap = imageSnap();
       if (!snap.items.length) { $('#imgBox').innerHTML = `<p class="muted">${T('Add hymns to make the image.', 'Magdagdag ng himno para sa larawan.')}</p>`; return; }
-      const blob = await drawLineupImage(snap, dateLang, link);
+      const blob = await drawLineupImage(snap, dateLang, link, localStorage.getItem('mgbc.imgqr') !== 'off');
       const url = URL.createObjectURL(blob);
       const box = $('#imgBox'); if (!box) return;
       box.innerHTML = `<img class="preview-img" src="${url}" alt="${T('Line-up image', 'Larawan ng line-up')}">`;
@@ -343,11 +345,39 @@ export async function viewLeader(main, q) {
       }
     };
     $$('[data-il]', out).forEach((b) => b.onclick = () => { dateLang = b.dataset.il; $$('[data-il]', out).forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); });
+    $('#ct').onclick = async () => {
+      const txt = lineupText(imageSnap(), dateLang, link);
+      try { await navigator.clipboard.writeText(txt); }
+      catch { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+      toast(T('Line-up copied as text', 'Nakopya ang line-up'));
+    };
+    $('#qrOn').onchange = (e) => { localStorage.setItem('mgbc.imgqr', e.target.checked ? 'on' : 'off'); render(); };
     await render();
   };
 
   if (part) await load(); else draw();
   return () => { document.removeEventListener('admin-changed', onAdmin); offSnap(); main.removeEventListener('focusout', onBlur); if (topic) unsubscribe(topic); };
+}
+
+/* The line-up as plain text, for pasting into a group chat. */
+export function lineupText(snap, lang = 'en', link = null) {
+  const out = ['MOLINO GRACE BIBLE CHURCH', fmtDate(snap.service.service_date, lang), ''];
+  for (const g of groupItems(snap)) {
+    const head = [sectionLabelLang(g.key, g.label, lang).toUpperCase(), fmtTime(g.starts_at), g.leader_name ? 'Leader: ' + g.leader_name : ''].filter(Boolean).join(' · ');
+    out.push(head);
+    for (const it of g.items) {
+      const ilang = it.language || 'en';
+      if (it.kind === 'scripture') { out.push('📖 ' + (it.scripture_ref || it.title || '')); continue; }
+      const m = mainNum(it.numbers, ilang);
+      const title = hymnTitle({ title_en: it.title_en, title_tl: it.title_tl, title: it.title }, ilang);
+      const extra = (data.books || []).filter((b) => it.numbers && it.numbers[b.key] && (!m || b.key !== m.book)).map((b) => `${bookShort(b.key)} ${it.numbers[b.key]}`).join(' · ');
+      const num = m ? (m.book === 'church' ? m.n : `${bookShort(m.book)} ${m.n}`) : '';
+      out.push(`${num ? num + '. ' : '• '}${title}${extra ? ` (${extra})` : ''}`);
+    }
+    out.push('');
+  }
+  if (link) out.push((lang === 'tl' ? 'Sumabay sa awit: ' : 'Follow along: ') + link);
+  return out.join('\n').trim();
 }
 
 /* Draw the branded line-up image (PNG blob). */
@@ -356,7 +386,7 @@ function loadLogo() {
   if (logoImg) return Promise.resolve(logoImg);
   return new Promise((res) => { const i = new Image(); i.onload = () => { logoImg = i; res(i); }; i.onerror = () => res(null); i.src = 'img/logo.png'; });
 }
-export async function drawLineupImage(snap, lang = 'en', link = null) {
+export async function drawLineupImage(snap, lang = 'en', link = null, withQr = true) {
   const W = 1080, P = 72;
   const groups = groupItems(snap);
   const c = document.createElement('canvas'); const x = c.getContext('2d');
@@ -379,7 +409,7 @@ export async function drawLineupImage(snap, lang = 'en', link = null) {
     }
     y += 24;
   }
-  const H = Math.max(y + 400, 1080);
+  const H = Math.max(y + (withQr ? 400 : 80), withQr ? 1080 : 0);
   c.width = W; c.height = H;
   // background
   const bg = x.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#2a1e12'); bg.addColorStop(.35, '#17110b'); bg.addColorStop(1, '#0f0b07');
@@ -418,7 +448,7 @@ export async function drawLineupImage(snap, lang = 'en', link = null) {
   }
   // QR code of this Sunday's viewer link, so people can scan it from the group chat image.
   const url = link || appUrl();
-  if (window.qrcode) {
+  if (withQr && window.qrcode) {
     const q = window.qrcode(0, 'M'); q.addData(url); q.make();
     const n = q.getModuleCount(), size = 240, cell = size / (n + 8), qx = (W - size) / 2, qy = H - size - 96;
     x.fillStyle = '#ffffff'; roundRect(x, qx, qy, size, size, 16); x.fill();

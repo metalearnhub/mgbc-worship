@@ -180,6 +180,7 @@ async function checkVersion() {
     const key = 'mgbc.reloaded.' + v;
     const reload = () => { sessionStorage.setItem(key, '1'); location.replace(location.pathname + '?v=' + v + location.hash); };
     const r0 = parse().parts[0];
+    if (['screen', 'live'].includes(r0) && live.snap && isLiveSnap(live.snap)) return; // update after the service
     if (!['leader', 'present', 'admin'].includes(r0) && !sessionStorage.getItem(key)) return reload();
     if (updateShown) return; updateShown = true;
     const b = document.createElement('button'); b.className = 'update-pill';
