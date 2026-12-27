@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=17h';
+} from './core.js?v=17i';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -720,23 +720,30 @@ export async function viewAdmin(main, q) {
   if (tab === 'audio') return adminAudio(ap);
 }
 
-/** Private piano audio (admins only): upload MP3s, or zips of MP3s, into the wh-audio storage bucket. */
+/** Private church audio (admins only): upload MP3s, or zips of MP3s, into the wh-audio storage bucket.
+ *  trinity/ holds the piano (Trinity MIDI) files, sung/ the sung recordings, both named th-NNN.mp3. */
 async function adminAudio(ap) {
   const B = sb.storage.from('wh-audio');
-  const list = async () => { const { data: d } = await B.list('trinity', { limit: 1000 }); return (d || []).filter((f) => /\.mp3$/i.test(f.name)); };
-  const files = await list();
-  ap.innerHTML = `<div class="card"><b>${T('Private piano audio', 'Pribadong audio ng piano')}</b>
+  const count = async (dir) => { const { data: d } = await B.list(dir, { limit: 1000 }); return (d || []).filter((f) => /\.mp3$/i.test(f.name)).length; };
+  const counts = async () => `${T('Piano', 'Piano')}: ${await count('trinity')} · ${T('Sung', 'Awit')}: ${await count('sung')}`;
+  ap.innerHTML = `<div class="card"><b>${T('Private church audio', 'Pribadong audio ng simbahan')}</b>
     <p class="muted small">${T('Only admins can play these, inside the app. Name files like th-460.mp3 (Trinity Hymnal number). A .zip of MP3 files also works.', 'Admin lang ang makakapakinig, sa loob ng app. Pangalanan tulad ng th-460.mp3 (numero sa Trinity Hymnal). Puwede rin ang .zip ng mga MP3.')}</p>
-    <p id="acount">${files.length} ${T('files stored', 'file na naka-save')}</p>
+    <p id="acount">${await counts()}</p>
+    <div class="seg" role="group" aria-label="${T('Kind of audio', 'Uri ng audio')}" style="margin-bottom:10px">
+      <button data-dir="trinity" aria-pressed="true">${T('Piano', 'Piano')}</button><button data-dir="sung" aria-pressed="false">${T('Sung', 'Awit')}</button></div>
     <label class="btn primary" for="afile" style="display:inline-block">${T('Choose MP3 or zip files', 'Pumili ng MP3 o zip')}</label>
     <input id="afile" type="file" accept=".mp3,.zip,audio/mpeg,application/zip" multiple class="sr-only">
     <div id="alog" class="small" style="margin-top:10px"></div></div>`;
+  let dir = 'trinity';
+  const dirBtns = [...ap.querySelectorAll('[data-dir]')];
+  dirBtns.forEach((b) => b.onclick = () => { dir = b.dataset.dir; dirBtns.forEach((x) => x.setAttribute('aria-pressed', x === b)); });
   const log = $('#alog', ap), inp = $('#afile', ap);
   const put = async (name, blob) => {
-    const clean = name.split('/').pop().toLowerCase();
+    const parts = name.toLowerCase().split('/'), clean = parts.pop();
     if (!/\.mp3$/.test(clean)) return;
-    const { error } = await B.upload('trinity/' + clean, blob, { upsert: true, contentType: 'audio/mpeg', cacheControl: '31536000' });
-    log.insertAdjacentHTML('afterbegin', `<div class="${error ? 'err' : ''}">${error ? '✕' : '✓'} ${esc(clean)}${error ? ' ' + esc(error.message) : ''}</div>`);
+    const folder = parts.includes('sung') ? 'sung' : parts.includes('trinity') ? 'trinity' : dir; // a folder inside a zip wins
+    const { error } = await B.upload(folder + '/' + clean, blob, { upsert: true, contentType: 'audio/mpeg', cacheControl: '31536000' });
+    log.insertAdjacentHTML('afterbegin', `<div class="${error ? 'err' : ''}">${error ? '✕' : '✓'} ${esc(folder + '/' + clean)}${error ? ' ' + esc(error.message) : ''}</div>`);
   };
   inp.onchange = async () => {
     const chosen = [...inp.files]; inp.value = '';
@@ -747,7 +754,7 @@ async function adminAudio(ap) {
         for (const [n, bytes] of Object.entries(entries)) await put(n, new Blob([bytes], { type: 'audio/mpeg' }));
       } else await put(f.name, f);
     }
-    $('#acount', ap).textContent = `${(await list()).length} ${T('files stored', 'file na naka-save')}`;
+    $('#acount', ap).textContent = await counts();
     toast(T('Upload finished', 'Tapos na ang upload'));
   };
 }
@@ -898,11 +905,10 @@ async function adminHymns(ap, id) {
       <label class="f" for="ly_en">English</label><textarea id="ly_en">${esc(lyricsToText(h, 'en'))}</textarea>
       <label class="f" for="ly_tl">Tagalog</label><textarea id="ly_tl">${esc(lyricsToText(h, 'tl'))}</textarea></div>
     <div class="card"><b>${T('Listen (admins only)', 'Pakinggan (admin lang)')}</b>
-      <label class="f" for="pv">${T('Piano video: YouTube link or video id', 'Piano video: YouTube link o video id')}</label>
-      <input id="pv" type="text" inputmode="url" value="${esc((h.media && h.media.piano && h.media.piano.video_id) ? 'https://youtu.be/' + h.media.piano.video_id : '')}" placeholder="https://youtu.be/…">
-      <label class="f" for="pby">${T('Piano by', 'Piano ni')}</label>
-      <input id="pby" type="text" value="${esc((h.media && h.media.piano && h.media.piano.by) || 'Kaleb Brasee')}">
-      <p class="muted small">${(h.media && h.media.midi_audio) ? T('MIDI: Trinity Hymnal', 'MIDI: Trinity Hymnal') + ' ' + esc(h.media.midi_audio.number) : T('No MIDI file for this hymn yet.', 'Wala pang MIDI para sa himnong ito.')} ${T('Leave the link empty to remove the piano video.', 'Iwanang blangko para alisin ang piano video.')}</p></div>
+      <p class="muted small">${[
+        (h.media && h.media.midi_audio) ? T('Piano: Trinity Hymnal', 'Piano: Trinity Hymnal') + ' ' + esc(h.media.midi_audio.number) : T('No piano file yet.', 'Wala pang piano file.'),
+        (h.media && h.media.sung_audio) ? T('Sung recording: yes', 'Inawit na recording: meron') : T('No sung recording yet.', 'Wala pang inawit na recording.'),
+      ].join('<br>')}<br>${T('Files are added in Admin, Audio files.', 'Idinadagdag ang files sa Admin, Audio files.')}</p></div>
     <button class="btn primary wide" id="sv">${T('Save hymn', 'I-save ang himno')}</button><p id="svm"></p>`;
   $('#sv', ap).onclick = async () => {
     const p = { id: isNew ? null : h.id };
@@ -914,14 +920,6 @@ async function adminHymns(ap, id) {
     const { data: saved, error } = await sb.rpc('wh_admin_save_hymn', { p });
     $('#sv', ap).disabled = false;
     if (error) { $('#svm', ap).innerHTML = `<span class="err">${esc(error.message)}</span>`; return; }
-    const pvRaw = $('#pv', ap).value.trim(), pby = $('#pby', ap).value.trim();
-    const vid = pvRaw ? ((pvRaw.match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/) || [])[1] || (/^[A-Za-z0-9_-]{11}$/.test(pvRaw) ? pvRaw : '')) : '';
-    const oldP = (h.media && h.media.piano) || {};
-    if (pvRaw && !vid) { $('#svm', ap).innerHTML = `<span class="err">${T('That piano link is not a YouTube video link.', 'Hindi YouTube video link ang piano link.')}</span>`; return; }
-    if ((vid || null) !== (oldP.video_id || null) || (vid && pby !== (oldP.by || 'Kaleb Brasee'))) {
-      const { error: pe } = await sb.rpc('wh_admin_set_piano', { p_hymn: saved.id, p_video: vid || null, p_by: pby || null });
-      if (pe) { $('#svm', ap).innerHTML = `<span class="err">${esc(pe.message)}</span>`; return; }
-    }
     forgetHymn(saved.id); toast(T('Saved', 'Na-save')); await loadBasics();
     go(`#/admin?t=hymns&id=${encodeURIComponent(saved.id)}`);
   };
