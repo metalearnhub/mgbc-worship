@@ -3,11 +3,11 @@
 // to MP3) and Sung (the church's sung recordings), which keep playing on a locked phone. Kaleb piano is
 // Kaleb Brasee's YouTube video, shown as a visible 200x200 player (YouTube's minimum size), driven by
 // our own seek bar; it stops when the phone locks. Every open starts muted at volume 0.
-import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17q';
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17r';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 let el = null, audio = null, yt = null, ytTimer = null;
-const st = { hymn: null, src: null, vol: 0, muted: true, playing: false, min: false };
+const st = { hymn: null, src: null, vol: 0, muted: true, playing: false, min: false, tuck: null, resume: false };
 let seeking = false;
 const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const isYT = () => st.src === 'kaleb';
@@ -58,7 +58,7 @@ export function openPlayer(h, prefer) {
   const srcs = sourcesOf(h);
   build();
   stopAll();
-  st.hymn = h; st.vol = 0; st.muted = true; st.min = false; // always start silent and open
+  st.hymn = h; st.vol = 0; st.muted = true; st.min = false; st.tuck = null; // always start silent and open
   st.src = srcs.includes(prefer) ? prefer : srcs[0];
   el.hidden = false; document.body.classList.add('has-player');
   draw(); start();
@@ -68,7 +68,7 @@ export function closePlayer() {
   if (!el) return;
   stopAll();
   st.hymn = null; st.src = null; st.playing = false;
-  el.hidden = true; el.innerHTML = ''; el.classList.remove('with-video', 'min'); st.min = false;
+  el.hidden = true; el.innerHTML = ''; el.classList.remove('with-video', 'min', 'tucked', 'tuck-left', 'tuck-right'); st.min = false; st.tuck = null;
   document.body.classList.remove('has-player'); document.body.style.removeProperty('--ph');
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   document.dispatchEvent(new CustomEvent('player'));
@@ -80,7 +80,7 @@ function build() {
   el.className = 'player'; el.id = 'player'; el.hidden = true;
   el.setAttribute('aria-label', T('Hymn player', 'Player ng himno'));
   document.body.appendChild(el);
-  new ResizeObserver(() => document.body.style.setProperty('--ph', el.hidden ? '0px' : el.offsetHeight + 'px')).observe(el);
+  new ResizeObserver(() => document.body.style.setProperty('--ph', el.hidden || st.tuck ? '0px' : el.offsetHeight + 'px')).observe(el);
   const lb = $('#livebar');
   if (lb) {
     const sync = () => document.body.style.setProperty('--lbh', lb.hidden ? '0px' : lb.offsetHeight + 'px');
@@ -104,7 +104,8 @@ function draw() {
   el.classList.toggle('with-video', isYT());
   el.classList.toggle('min', st.min);
   el.innerHTML = `
-    ${isYT() ? `<div class="pl-video" id="plVid"><div class="pl-grab" id="plGrab" title="${T('Drag to move', 'Hilahin para ilipat')}"><i></i></div><div class="pl-frame"><div id="plYT"></div></div></div>` : ''}
+    ${isYT() ? `<div class="pl-video" id="plVid"><div class="pl-frame"><div id="plYT"></div></div></div>` : ''}
+    <button class="pl-tab" id="plTab" aria-label="${T('Show the player', 'Ipakita ang player')}">🎹</button>
     <div class="pl-body">
     <div class="pl-row">
       <button class="icon-btn pl-play" id="plPlay" aria-label="${st.playing ? T('Pause', 'Ihinto') : T('Play', 'I-play')}">${st.playing ? '❚❚' : '▶'}</button>
@@ -130,8 +131,9 @@ function draw() {
   $('#plPlay', el).onclick = () => (st.playing ? pause() : play());
   $('#plClose', el).onclick = closePlayer;
   $('#plMin', el).onclick = () => setMin(!st.min);
-  const grab = $('#plGrab', el); if (grab) wireDrag(grab);
-  placeVideo();
+  $('#plTab', el).onclick = () => untuck();
+  wireSwipe();
+  applyTuck();
   $('#plMute', el).onclick = () => setMuted(!st.muted);
   const vol = $('#plVol', el);
   if (vol) vol.oninput = () => setVolume(+vol.value);
@@ -151,48 +153,58 @@ function draw() {
 // Minimized: a one-line bar so the words stay readable. Kaleb's YouTube video must stay visible,
 // so it floats as a 200x200 square in a corner that can be dragged out of the way. Only classes
 // and positions change here: the YouTube player is never rebuilt, so it keeps playing.
-const POS_KEY = 'mgbc.plVideoPos';
+const TUCK_KEY = 'mgbc.plTuckSide';
 function setMin(v) {
   st.min = v;
   el.classList.toggle('min', v);
   const b = $('#plMin', el);
   if (b) { b.textContent = v ? '⌃' : '⌄'; b.setAttribute('aria-pressed', v); b.setAttribute('aria-label', v ? T('Show player controls', 'Ipakita ang controls') : T('Minimize player', 'Paliitin ang player')); }
-  placeVideo();
 }
-function placeVideo() {
-  const v = el && $('#plVid', el); if (!v) return;
-  if (!st.min) { v.style.left = v.style.top = ''; return; }
-  let p = null; try { p = JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch {}
-  if (p) { const c = clampPos(p.x, p.y, v); v.style.left = c.x + 'px'; v.style.top = c.y + 'px'; }
-  else v.style.left = v.style.top = ''; // default corner from the stylesheet
+/* Swipe the minimized bar to the left or right edge to tuck it into a small side tab.
+   Piano and Sung keep playing. Kaleb's YouTube video is paused while tucked (YouTube does not
+   allow a hidden video to play) and picks up again when the tab is tapped. */
+function tuck(side) {
+  st.tuck = side;
+  try { localStorage.setItem(TUCK_KEY, side); } catch {}
+  if (isYT()) { st.resume = st.playing; pause(); }
+  applyTuck();
 }
-function clampPos(x, y, v) {
-  const w = v.offsetWidth || 200, h = v.offsetHeight || 220;
-  const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')) || 56) + 4;
-  const bottom = window.innerHeight - (el.offsetHeight + (parseFloat(getComputedStyle(document.body).getPropertyValue('--lbh')) || 0)) - h - 4;
-  return { x: Math.min(Math.max(4, x), window.innerWidth - w - 4), y: Math.min(Math.max(top, y), Math.max(top, bottom)) };
+function untuck() {
+  st.tuck = null; applyTuck();
+  if (isYT() && st.resume) play();
+  st.resume = false;
 }
-function wireDrag(grab) {
-  let sx = 0, sy = 0, ox = 0, oy = 0, on = false;
-  grab.addEventListener('pointerdown', (e) => {
-    if (!st.min) return;
-    const v = $('#plVid', el), r = v.getBoundingClientRect();
-    on = true; sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
-    grab.setPointerCapture(e.pointerId); v.classList.add('dragging'); e.preventDefault();
+function applyTuck() {
+  if (!el) return;
+  el.classList.toggle('tucked', !!st.tuck);
+  el.classList.toggle('tuck-left', st.tuck === 'left');
+  el.classList.toggle('tuck-right', st.tuck === 'right');
+  el.style.transform = '';
+  document.body.style.setProperty('--ph', el.hidden || st.tuck ? '0px' : el.offsetHeight + 'px');
+}
+function wireSwipe() {
+  const body = $('.pl-body', el); if (!body) return;
+  let sx = 0, sy = 0, dx = 0, on = false, id = null;
+  body.addEventListener('pointerdown', (e) => {
+    if (!st.min || st.tuck || e.target.closest('button, input, a')) return;
+    on = true; id = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0;
   });
-  grab.addEventListener('pointermove', (e) => {
-    if (!on) return;
-    const v = $('#plVid', el), c = clampPos(ox + e.clientX - sx, oy + e.clientY - sy, v);
-    v.style.left = c.x + 'px'; v.style.top = c.y + 'px';
+  body.addEventListener('pointermove', (e) => {
+    if (!on || e.pointerId !== id) return;
+    dx = e.clientX - sx;
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(e.clientY - sy)) {
+      if (!body.hasPointerCapture(id)) body.setPointerCapture(id);
+      el.style.transform = `translateX(${dx}px)`; el.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 260));
+    }
   });
   const end = () => {
     if (!on) return; on = false;
-    const v = $('#plVid', el); if (!v) return; v.classList.remove('dragging');
-    try { localStorage.setItem(POS_KEY, JSON.stringify({ x: parseFloat(v.style.left), y: parseFloat(v.style.top) })); } catch {}
+    el.style.opacity = '';
+    if (Math.abs(dx) > 70) tuck(dx < 0 ? 'left' : 'right'); else el.style.transform = '';
   };
-  grab.addEventListener('pointerup', end); grab.addEventListener('pointercancel', end);
+  body.addEventListener('pointerup', end); body.addEventListener('pointercancel', end);
+  body.style.touchAction = 'pan-y';
 }
-window.addEventListener('resize', () => { if (st.min) placeVideo(); });
 
 function refreshControls() {
   if (!el || el.hidden) return;

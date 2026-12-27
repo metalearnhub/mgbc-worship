@@ -288,19 +288,25 @@ body:has(.livebar:not([hidden])) .player { padding-bottom: 6px; }
 .pl-body { flex: 1; min-width: 0; }
 .pl-video { flex: 0 0 200px; width: 200px; height: 200px; border-radius: 10px; overflow: hidden; background: #000; }
 .pl-frame, .pl-frame iframe, .pl-frame > div { width: 200px; height: 200px; display: block; border: 0; }
-.pl-grab { display: none; }
 /* Minimized player: one slim line, the words stay readable */
 .player.min .pl-seek, .player.min .pl-body > .pl-row:not(:first-child), .player.min .pl-hint { display: none; }
 .player.min { padding-top: 4px; padding-bottom: 4px; }
 .player.min .pl-row { min-height: 40px; }
-.player.with-video.min { display: block; }
-/* Kaleb minimized: the video stays visible, floating in a corner, draggable by its handle */
-.player.min .pl-video { position: fixed; right: 10px; left: auto; top: auto; bottom: calc(var(--lbh, 0px) + var(--ph, 0px) + 8px); z-index: 46; width: 200px; height: auto; background: #000; box-shadow: 0 6px 22px rgba(0,0,0,.35); border: 2px solid var(--gold-fill); }
-.player.min .pl-video[style*="left"] { right: auto; bottom: auto; }
-.player.min .pl-grab { display: flex; align-items: center; justify-content: center; height: 22px; background: var(--gold-fill); cursor: grab; touch-action: none; }
-.player.min .pl-grab i { width: 36px; height: 4px; border-radius: 2px; background: var(--on-gold); opacity: .7; }
-.pl-video.dragging .pl-grab { cursor: grabbing; }
-.pl-video.dragging .pl-frame { pointer-events: none; }
+/* Kaleb minimized: the 200x200 video (YouTube's smallest) docks in the bar beside the buttons,
+   so the page leaves room for it and no words are ever behind it */
+.player.with-video.min { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.player.with-video.min .pl-video { flex: 0 0 200px; }
+.player.with-video.min .pl-body { width: auto; }
+.player.with-video.min .pl-body > .pl-row:first-child { flex-wrap: wrap; gap: 4px; justify-content: flex-start; }
+.player.with-video.min .pl-info { order: 5; flex: 1 0 100%; padding-top: 6px; }
+/* Tucked: swiped to the side, only a small gold tab shows */
+.pl-tab { display: none; }
+.player.tucked { left: auto; right: auto; width: auto; max-width: none; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; bottom: calc(var(--lbh, 0px) + 96px); }
+.player.tucked > :not(.pl-tab) { display: none !important; }
+.player.tucked .pl-tab { display: block; width: 34px; height: 64px; border: 0; background: var(--gold-fill); color: var(--on-gold); font-size: 1.1rem; box-shadow: var(--shadow); cursor: pointer; }
+.player.tuck-right { right: 0; } .player.tuck-right .pl-tab { border-radius: 14px 0 0 14px; }
+.player.tuck-left { left: 0; } .player.tuck-left .pl-tab { border-radius: 0 14px 14px 0; }
+.player.min .pl-body { cursor: grab; }
 .pl-min { font-size: 1.1rem; }
 @media (max-width: 560px) { .player.with-video { flex-direction: column; align-items: center; } .player.with-video .pl-body { width: 100%; } }
 .pl-hint { margin: 0 0 2px; font-size: .75rem; color: var(--muted); text-align: center; }
