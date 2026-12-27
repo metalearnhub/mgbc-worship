@@ -281,5 +281,8 @@ body:has(.livebar:not([hidden])) .player { padding-bottom: 6px; }
 .pl-play { font-size: 1.05rem; background: var(--gold-fill) !important; color: var(--on-gold) !important; border-radius: 50%; }
 .pl-mute.on { background: var(--hl); }
 .player input[type=range] { accent-color: var(--gold-fill); min-width: 80px; }
+.pl-seek { min-height: 36px; gap: 6px; }
+.pl-time { font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: center; }
+.pl-skip { font-size: .8rem; min-width: 44px; }
 .pl-hint { margin: 0 0 2px; font-size: .75rem; color: var(--muted); text-align: center; }
 body.screen-mode .player { display: none !important; }

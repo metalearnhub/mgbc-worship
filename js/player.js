@@ -2,11 +2,27 @@
 // Church audio only, from the private wh-audio storage: Piano (Trinity Hymnal MIDI accompaniment
 // rendered to MP3) and Sung (the church's sung recordings). Plays in the background and on a locked
 // phone. Every open starts muted at volume 0.
-import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17j';
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17k';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 let el = null, audio = null;
 const st = { hymn: null, src: null, vol: 0, muted: true, playing: false };
+let seeking = false;
+const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+function showTime() {
+  if (!el || el.hidden || !audio) return;
+  const pos = $('#plPos', el); if (!pos) return;
+  const d = isFinite(audio.duration) ? audio.duration : 0;
+  pos.max = Math.floor(d); pos.disabled = !d;
+  if (!seeking) { pos.value = Math.floor(audio.currentTime || 0); $('#plCur', el).textContent = fmt(audio.currentTime); }
+  $('#plDur', el).textContent = fmt(d);
+}
+function seekTo(t) {
+  if (!audio || !isFinite(audio.duration)) return;
+  audio.currentTime = Math.min(Math.max(0, t), audio.duration);
+  showTime();
+}
+function skip(n) { if (audio) seekTo((audio.currentTime || 0) + n); }
 const KEY = { piano: 'midi_audio', sung: 'sung_audio' };
 const LABEL = { piano: 'Piano', sung: () => T('Sung', 'Awit') };
 const label = (s) => (typeof LABEL[s] === 'function' ? LABEL[s]() : LABEL[s]);
@@ -81,6 +97,13 @@ function draw() {
       <div class="pl-info grow"><b>${esc(hymnTitle(h, 'en'))}</b><span>${credit()}</span></div>
       <button class="icon-btn" id="plClose" aria-label="${T('Close player', 'Isara ang player')}">✕</button>
     </div>
+    <div class="pl-row pl-seek">
+      <button class="icon-btn pl-skip" id="plBack" aria-label="${T('Back 10 seconds', 'Atras 10 segundo')}">↺10</button>
+      <span class="pl-time" id="plCur">0:00</span>
+      <input type="range" id="plPos" min="0" max="0" step="1" value="0" class="grow" aria-label="${T('Position in the hymn', 'Posisyon sa himno')}">
+      <span class="pl-time" id="plDur">0:00</span>
+      <button class="icon-btn pl-skip" id="plFwd" aria-label="${T('Forward 10 seconds', 'Abante 10 segundo')}">10↻</button>
+    </div>
     <div class="pl-row">
       ${srcs.length > 1 ? `<div class="seg" role="group" aria-label="${T('Sound', 'Tunog')}">${srcs.map((s) =>
         `<button data-src="${s}" aria-pressed="${s === st.src}">${label(s)}</button>`).join('')}</div>` : `<span class="small muted">${label(st.src)}</span>`}
@@ -93,6 +116,12 @@ function draw() {
   $('#plMute', el).onclick = () => setMuted(!st.muted);
   const vol = $('#plVol', el);
   if (vol) vol.oninput = () => setVolume(+vol.value);
+  const pos = $('#plPos', el);
+  pos.oninput = () => { seeking = true; $('#plCur', el).textContent = fmt(+pos.value); };
+  pos.onchange = () => { seekTo(+pos.value); seeking = false; };
+  $('#plBack', el).onclick = () => skip(-10);
+  $('#plFwd', el).onclick = () => skip(10);
+  showTime();
   el.querySelectorAll('[data-src]').forEach((b) => b.onclick = () => {
     if (b.dataset.src === st.src) return;
     stopAll(); st.src = b.dataset.src; st.vol = 0; st.muted = true; draw(); start();
@@ -125,6 +154,7 @@ async function start() {
     audio.addEventListener('play', () => { st.playing = true; refreshControls(); });
     audio.addEventListener('pause', () => { st.playing = false; refreshControls(); });
     audio.addEventListener('ended', () => { st.playing = false; refreshControls(); });
+    ['timeupdate', 'loadedmetadata', 'durationchange', 'emptied'].forEach((ev) => audio.addEventListener(ev, showTime));
     document.body.appendChild(audio);
   }
   audio.muted = true; audio.volume = 0;
@@ -140,6 +170,11 @@ async function start() {
     navigator.mediaSession.metadata = new MediaMetadata({ title: hymnTitle(st.hymn, 'en'), artist: credit().replace(/<[^>]*>/g, ''), album: 'MGBC Hymns', artwork: [{ src: 'img/icon-192.png', sizes: '192x192', type: 'image/png' }] });
     navigator.mediaSession.setActionHandler('play', play);
     navigator.mediaSession.setActionHandler('pause', pause);
+    try {
+      navigator.mediaSession.setActionHandler('seekbackward', (d) => skip(-((d && d.seekOffset) || 10)));
+      navigator.mediaSession.setActionHandler('seekforward', (d) => skip((d && d.seekOffset) || 10));
+      navigator.mediaSession.setActionHandler('seekto', (d) => d && seekTo(d.seekTime));
+    } catch {}
   }
   audio.play().catch(() => { st.playing = false; refreshControls(); });
 }
