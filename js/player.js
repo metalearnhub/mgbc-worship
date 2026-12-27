@@ -1,7 +1,7 @@
 // Admin-only "Listen" player, docked at the bottom and kept across pages.
 // Sources per hymn: Piano (Kaleb Brasee's YouTube video, official embed) and MIDI (Trinity Hymnal
 // accompaniment rendered to MP3, plays in the background). Every open starts muted at volume 0.
-import { $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17f';
+import { $, esc, prefs, hasRole, hymnTitle } from './core.js?v=17g';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const YT_HOST = 'https://www.youtube.com';
@@ -104,7 +104,7 @@ function refreshControls() {
   if (!el || el.hidden) return;
   const p = $('#plPlay', el); if (p) { p.textContent = st.playing ? '❚❚' : '▶'; p.setAttribute('aria-label', st.playing ? T('Pause', 'Ihinto') : T('Play', 'I-play')); }
   const mu = $('#plMute', el);
-  if (mu) { mu.textContent = st.muted ? '🔇' : '🔊'; mu.classList.toggle('on', st.muted); mu.setAttribute('aria-pressed', st.muted); }
+  if (mu) { mu.textContent = st.muted ? '🔇' : '🔊'; mu.classList.toggle('on', st.muted); mu.setAttribute('aria-pressed', st.muted); mu.setAttribute('aria-label', st.muted ? T('Sound is off. Turn on', 'Walang tunog. Buksan') : T('Mute', 'I-mute')); }
   const v = $('#plVol', el); if (v && document.activeElement !== v) v.value = st.muted ? 0 : st.vol;
   const hint = $('.pl-hint', el); if (hint && !st.muted) hint.remove();
   document.dispatchEvent(new CustomEvent('player'));
