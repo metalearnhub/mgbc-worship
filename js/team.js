@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=17t';
+} from './core.js?v=18';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -751,12 +751,14 @@ async function adminAudio(ap) {
   const dirBtns = [...ap.querySelectorAll('[data-dir]')];
   dirBtns.forEach((b) => b.onclick = () => { dir = b.dataset.dir; dirBtns.forEach((x) => x.setAttribute('aria-pressed', x === b)); });
   const log = $('#alog', ap), inp = $('#afile', ap);
+  log.innerHTML = '<div id="aprog"></div>'; const prog = $('#aprog', log); let ok = 0, bad = 0;
   const put = async (name, blob) => {
     const parts = name.toLowerCase().split('/'), clean = parts.pop();
     if (!/\.mp3$/.test(clean)) return;
     const folder = parts.includes('sung') ? 'sung' : parts.includes('trinity') ? 'trinity' : dir; // a folder inside a zip wins
     const { error } = await B.upload(folder + '/' + clean, blob, { upsert: true, contentType: 'audio/mpeg', cacheControl: '31536000' });
-    log.insertAdjacentHTML('afterbegin', `<div class="${error ? 'err' : ''}">${error ? '✕' : '✓'} ${esc(folder + '/' + clean)}${error ? ' ' + esc(error.message) : ''}</div>`);
+    if (error) { bad++; log.insertAdjacentHTML('beforeend', `<div class="err">✕ ${esc(folder + '/' + clean)} ${esc(error.message)}</div>`); } else ok++;
+    prog.textContent = T(`Uploaded ${ok} files`, `Na-upload ang ${ok} file`) + (bad ? T(` · ${bad} failed`, ` · ${bad} pumalya`) : '');
   };
   inp.onchange = async () => {
     const chosen = [...inp.files]; inp.value = '';
