@@ -4,8 +4,8 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting, fmtShortDate, myLists, openSheet, closeSheet,
-} from './core.js?v=23b';
-import { openPlayer, closePlayer, playingId, sourcesOf } from './player.js?v=23b';
+} from './core.js?v=23c';
+import { openPlayer, closePlayer, playingId, sourcesOf } from './player.js?v=23c';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -620,7 +620,7 @@ export async function viewPresent(main, q) {
   const isWide = () => matchMedia('(min-width: 1024px)').matches;
   // Desktop presenter view, center-left: the projector as it looks now, Back / Clear / Next under it,
   // what comes next, then the hymn title (like a video's title) and its verses.
-  const wideNow = ({ it, L, lang, blocks, isLive, allItems }) => {
+  const wideNow = ({ it, L, lang, blocks, isLive, allItems, stateLine, controls }) => {
     const o = screenOpts(), light = (o.theme || 'dark') === 'light';
     const pl = hymn ? pickLang(hymn, lang) : lang;
     const oi = L.order_index || 0, cb = it && !L.blank && blocks[oi];
@@ -637,6 +637,7 @@ export async function viewPresent(main, q) {
         ${o.title && cb ? `<div class="pv-s-title">${esc(title)}</div>` : ''}
         <div class="pv-s-body"><div class="pv-s-text">${cb && o.labels ? `<span class="lbl">${esc(blockLabel(cb, pl))}</span>` : ''}${lines.join('<br>')}${amen ? '<br><b class="amen">Amen</b>' : ''}</div></div></div>`;
     }
+    const stateRow = `<div class="row wrap pv-state">${stateLine}<span class="grow"></span>${controls}</div>`;
     // Up next, like the next slide in a presenter view.
     let nextTxt = '';
     if (it) {
@@ -647,11 +648,12 @@ export async function viewPresent(main, q) {
       <div class="pv-stagewrap"><span class="pv-s-cap">🖥 ${T('On the projector', 'Nasa projector')}</span>${stage}</div>
       ${it ? `<div class="pres-ctl"><button class="btn" id="prev">‹ ${T('Back', 'Balik')}</button><button class="btn" id="blank">${L.blank ? T('Show', 'Ipakita') : T('Clear', 'Blangko')}</button><button class="btn primary" id="next">${T('Next', 'Susunod')} ›</button></div>
       <div class="pv-next"><span class="lbl">${T('Up next', 'Susunod')}</span><span class="pv-next-t">${nextTxt}</span></div>
+      ${stateRow}
       <div class="row wrap pv-title"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
         <div class="t1">${esc(title)}</div></div>
         ${it.hymn_id ? audBtn(it.hymn_id, true) : ''}
         ${hymn && (hymn.languages || []).length > 1 ? `<div class="seg">${hymn.languages.map((l) => `<button data-pl="${l}" aria-pressed="${l === pl}">${l.toUpperCase()}</button>`).join('')}</div>` : ''}</div>
-      ${versesHtml(L, lang, blocks)}` : ''}
+      ${versesHtml(L, lang, blocks)}` : stateRow}
     </div>`;
   };
 
@@ -721,7 +723,7 @@ export async function viewPresent(main, q) {
           ${i.status !== 'done' ? `<button class="mini" data-done="${i.id}" title="${T('Mark as sung', 'Markahang naawit')}" aria-label="${T('Mark as sung', 'Markahang naawit')}">✓</button>` : ''}
         </div>`).join('')}</div>`).join('') || `<p class="muted">${T('No hymns in this line-up.', 'Walang himno sa line-up na ito.')}</p>`}`;
     const allItems = groupItems(snap).flatMap((g) => g.items);
-    main.innerHTML = layout(stateHtml + (wide ? wideNow({ it, L, lang, blocks, isLive, allItems }) : nowHtml), listHtml, audHtml);
+    main.innerHTML = layout(wide ? wideNow({ it, L, lang, blocks, isLive, allItems, stateLine, controls }) : stateHtml + nowHtml, listHtml, audHtml);
     keepSide();
     bindHead();
     $$('[data-open]').forEach((b) => b.onclick = () => present(b.dataset.open, 0, b.dataset.l || null));

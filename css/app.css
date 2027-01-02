@@ -360,7 +360,7 @@ body.pv-wide .player.with-video.min .pl-video { flex-basis: 120px; width: 120px;
 body.pv-wide .player.with-video.min .pl-frame, body.pv-wide .player.with-video.min .pl-frame iframe, body.pv-wide .player.with-video.min .pl-frame > div { width: 120px; height: 120px; }
 /* Center-left: the projector preview like a video, controls under it */
 .pv-now { display: flex; flex-direction: column; gap: 12px; }
-.pv-stagewrap { width: min(100%, calc((100vh - var(--top) - 270px) * 16 / 9)); min-width: min(100%, 480px); margin: 0 auto; }
+.pv-stagewrap { width: min(100%, calc((100vh - var(--top) - 330px) * 16 / 9)); min-width: min(100%, 480px); margin: 0 auto; }
 .pv-s-cap { display: block; margin: 0 0 6px; font-size: .72rem; font-weight: 800; color: var(--gold-ink); text-transform: uppercase; letter-spacing: .08em; }
 .pv-stage { aspect-ratio: 16 / 9; width: 100%; container-type: size; border-radius: 12px; overflow: hidden; background: #0b0805; color: #f7efdf;
   display: flex; flex-direction: column; border: 1px solid var(--line); }
@@ -385,3 +385,7 @@ body.pv-wide .player.with-video.min .pl-frame, body.pv-wide .player.with-video.m
 .pv-title .t1 { font-size: 1.2rem; }
 .pv-now .pres-blocks { margin-top: 0 !important; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: start; }
 .pv-now .pres-blocks .pb-prev { grid-column: 1 / -1; }
+.pv-state { gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pv-state .btn { min-height: 42px; padding: 8px 14px; }
+.pv-state > .muted.small[style] { flex-basis: auto !important; }
+.pv-top p.muted { margin-bottom: 4px !important; }

@@ -5,7 +5,7 @@
 // our own seek bar; it stops when the phone locks. Every open starts muted at volume 0.
 // The presenter screen also opens it (for admins and presenters), so the laptop driving the projector
 // can play the hymn through its own speakers. It never plays on the projector screen itself.
-import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=23b';
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=23c';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 let el = null, audio = null, yt = null, ytTimer = null;
