@@ -1,6 +1,6 @@
 // Keeps the app shell available when the connection drops. Hymn data comes from the database.
-const CACHE = 'mgbc-v23c';
-const SHELL = ['./', 'index.html', 'css/app.css?v=23c', 'js/app.js?v=23c', 'js/core.js?v=23c', 'js/viewer.js?v=23c', 'js/team.js?v=23c', 'js/player.js?v=23c', 'js/family.js?v=23c', 'js/supabase.js?v=2.121.0', 'js/qrcode.js?v=1.5.2', 'img/logo.png', 'img/icon-192.png', 'manifest.json'];
+const CACHE = 'mgbc-v23d';
+const SHELL = ['./', 'index.html', 'css/app.css?v=23d', 'js/app.js?v=23d', 'js/core.js?v=23d', 'js/viewer.js?v=23d', 'js/team.js?v=23d', 'js/player.js?v=23d', 'js/family.js?v=23d', 'js/supabase.js?v=2.121.0', 'js/qrcode.js?v=1.5.2', 'img/logo.png', 'img/icon-192.png', 'manifest.json'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

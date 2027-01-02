@@ -4,8 +4,8 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting, fmtShortDate, myLists, openSheet, closeSheet,
-} from './core.js?v=23c';
-import { openPlayer, closePlayer, playingId, sourcesOf } from './player.js?v=23c';
+} from './core.js?v=23d';
+import { openPlayer, closePlayer, playingId, sourcesOf } from './player.js?v=23d';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
