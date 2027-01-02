@@ -4,7 +4,8 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting, fmtShortDate, myLists, openSheet, closeSheet,
-} from './core.js?v=21';
+} from './core.js?v=22';
+import { openPlayer, closePlayer, playingId, sourcesOf } from './player.js?v=22';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -499,6 +500,7 @@ export async function viewPresent(main, q) {
   let date = q.get('d') || manilaToday();
   let snap = null, sid = null, slug = null, hymn = null, topic = null, busy = false, privList = [];
   let preview = null; // verse the presenter is reading on this screen only: { item, oi }
+  let audio = {}; // hymn id -> hymn record with media, for hymns that have Piano or Sung audio
 
   const load = async () => {
     const { data: d, error } = pid
@@ -512,7 +514,26 @@ export async function viewPresent(main, q) {
     snap = d; sid = d && d.service_id; const newSlug = d && d.service.slug;
     if (pid && snap && await syncFromList()) { const r = await sb.rpc('wh_private_snapshot', { p_service: pid }); if (!r.error && r.data) { snap = r.data; sid = r.data.service_id; } }
     if (newSlug !== slug) { if (topic) unsubscribe(topic); slug = newSlug; if (slug) { topic = 'wh-live-' + slug; subscribe(topic, 'slug'); } }
-    await ensureHymn(); draw();
+    await loadAudio(); await ensureHymn(); draw();
+  };
+  // Which line-up hymns have church audio. Only admins and presenters may play it, on this computer only.
+  const mayPlay = () => hasRole('admin', 'presenter');
+  const loadAudio = async () => {
+    const ids = [...new Set(((snap && snap.items) || []).map((i) => i.hymn_id).filter(Boolean))];
+    if (!mayPlay() || !ids.length) { audio = {}; return; }
+    const { data: rows } = await sb.from('wh_hymns').select('id,title_en,title_tl,numbers,media').in('id', ids);
+    audio = {};
+    for (const r of rows || []) if (sourcesOf(r).length) audio[r.id] = r;
+  };
+  const audBtn = (hid, big) => {
+    if (!hid || !audio[hid]) return '';
+    const on = playingId() === hid;
+    return `<button class="btn sm${on ? ' primary' : ''}" data-aud="${esc(hid)}" aria-pressed="${on}" title="${T('Plays on this computer only, not on the projector or phones', 'Dito lang sa computer na ito tutugtog, wala sa projector o phone')}">🎹${big ? ' ' + (on ? T('Playing here', 'Tumutugtog dito') : T('Play audio', 'I-play ang audio')) : ''}</button>`;
+  };
+  const playAud = (hid) => {
+    if (playingId() === hid) return closePlayer();
+    const h = audio[hid];
+    if (h) openPlayer(h, undefined, { team: true });
   };
   const curItem = () => snap && (snap.items || []).find((i) => i.id === (snap.live || {}).item_id);
   // Private gathering from My line-ups: bring its order in step with the list on this phone.
@@ -621,6 +642,7 @@ export async function viewPresent(main, q) {
       ${it ? `<div class="card" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
         <div class="row wrap"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
           <div class="t1" style="font-size:1.15rem">${esc(it.kind === 'hymn' ? hymnTitle(it, lang) : (it.scripture_ref || it.title))}</div></div>
+          ${it.hymn_id ? audBtn(it.hymn_id, true) : ''}
           ${hymn && (hymn.languages || []).length > 1 ? `<div class="seg">${hymn.languages.map((l) => `<button data-pl="${l}" aria-pressed="${l === pickLang(hymn, lang)}">${l.toUpperCase()}</button>`).join('')}</div>` : ''}</div>
         ${(() => {
           // The verse on the projector, in full, for the presenter to sing from.
@@ -634,10 +656,12 @@ export async function viewPresent(main, q) {
         }).join('') || `<p class="muted">${T('No words for this item.', 'Walang titik ang item na ito.')}</p>`}</div>
         <div class="pres-ctl"><button class="btn" id="prev">‹ ${T('Back', 'Balik')}</button><button class="btn" id="blank">${L.blank ? T('Show', 'Ipakita') : T('Clear', 'Blangko')}</button><button class="btn primary" id="next">${T('Next', 'Susunod')} ›</button></div>
       </div>` : ''}
+      ${Object.keys(audio).length ? `<p class="muted small" style="margin:10px 0 0">🎹 ${T('Audio plays on this computer only, through its speakers. It never shows on the projector or plays on phones. It starts with no sound, so turn it up when ready.', 'Dito lang sa computer na ito tutugtog ang audio, sa speakers nito. Hindi ito lalabas sa projector o tutugtog sa mga phone. Walang tunog sa simula, kaya lakasan kapag handa na.')}</p>` : ''}
       <h2>${T('Line-up', 'Line-up')}</h2>
       ${groupItems(snap).map((g) => `<div class="sec-h"><b>${esc(sectionLabel(g.key, g.label))}</b><span>${esc(fmtTime(g.starts_at))}${g.leader_name ? ' · ' + esc(g.leader_name) : ''}</span></div>
         <div class="card" style="padding:4px">${g.items.map((i) => `<div class="item">
           ${numBox(i.numbers, i.language)}<div class="grow"><div class="t1">${esc(i.kind === 'hymn' ? hymnTitle(i, i.language) : (i.scripture_ref || i.title))}</div>${statusChip(i.status)}</div>
+          ${audBtn(i.hymn_id, false)}
           <button class="btn sm ${i.id === L.item_id ? 'primary' : ''}" data-open="${i.id}" data-l="${i.language || ''}">${i.id === L.item_id ? T('Showing', 'Ipinapakita') : T('Show', 'Ipakita')}</button>
           ${i.status !== 'done' ? `<button class="mini" data-done="${i.id}" title="${T('Mark as sung', 'Markahang naawit')}" aria-label="${T('Mark as sung', 'Markahang naawit')}">✓</button>` : ''}
         </div>`).join('')}</div>`).join('') || `<p class="muted">${T('No hymns in this line-up.', 'Walang himno sa line-up na ito.')}</p>`}`;
@@ -654,6 +678,7 @@ export async function viewPresent(main, q) {
       }
       load();
     });
+    $$('[data-aud]').forEach((b) => b.onclick = () => playAud(b.dataset.aud));
     $$('[data-oi]').forEach((b) => b.onclick = () => present(L.item_id, +b.dataset.oi, lang));
     // Preview only changes this screen; the projector and phones stay as they are.
     $$('[data-pv]').forEach((b) => b.onclick = () => { const i = +b.dataset.pv; preview = preview && preview.item === L.item_id && preview.oi === i ? null : { item: L.item_id, oi: i }; draw(); });
@@ -779,7 +804,15 @@ export async function viewPresent(main, q) {
   window.addEventListener('storage', onStore); document.addEventListener('visibilitychange', onVis);
   const key = (e) => { if (e.target.closest('input,textarea,select')) return; if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); $('#next') && $('#next').click(); } if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); $('#prev') && $('#prev').click(); } };
   document.addEventListener('keydown', key);
-  return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); document.removeEventListener('admin-changed', onAdmin); window.removeEventListener('storage', onStore); document.removeEventListener('visibilitychange', onVis); };
+  // Keep the 🎹 buttons in step with the player without redrawing the whole screen.
+  const onPlayer = () => $$('[data-aud]').forEach((b) => {
+    const on = playingId() === b.dataset.aud, big = b.textContent.trim().length > 2;
+    b.setAttribute('aria-pressed', on); b.classList.toggle('primary', on);
+    if (big) b.textContent = '🎹 ' + (on ? T('Playing here', 'Tumutugtog dito') : T('Play audio', 'I-play ang audio'));
+  });
+  const onAuth = () => { if (snap) loadAudio().then(draw); };
+  document.addEventListener('player', onPlayer); document.addEventListener('auth', onAuth);
+  return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); document.removeEventListener('player', onPlayer); document.removeEventListener('auth', onAuth); document.removeEventListener('admin-changed', onAdmin); window.removeEventListener('storage', onStore); document.removeEventListener('visibilitychange', onVis); };
 }
 
 /* ================= PROJECTOR SCREEN =================

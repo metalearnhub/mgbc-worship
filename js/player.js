@@ -3,11 +3,13 @@
 // to MP3) and Sung (the church's sung recordings), which keep playing on a locked phone. Kaleb piano is
 // Kaleb Brasee's YouTube video, shown as a visible 200x200 player (YouTube's minimum size), driven by
 // our own seek bar; it stops when the phone locks. Every open starts muted at volume 0.
-import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=21';
+// The presenter screen also opens it (for admins and presenters), so the laptop driving the projector
+// can play the hymn through its own speakers. It never plays on the projector screen itself.
+import { sb, $, esc, prefs, hasRole, hymnTitle } from './core.js?v=22';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 let el = null, audio = null, yt = null, ytTimer = null;
-const st = { hymn: null, src: null, vol: 0, muted: true, playing: false, min: false, tuck: null, resume: false };
+const st = { team: false, hymn: null, src: null, vol: 0, muted: true, playing: false, min: false, tuck: null, resume: false };
 let seeking = false;
 const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const isYT = () => st.src === 'kaleb';
@@ -43,7 +45,9 @@ export function sourcesOf(h) {
   const m = (h && h.media) || {};
   return Object.keys(KEY).filter((s) => m[KEY[s]] && (s === 'kaleb' ? /^[\w-]{11}$/.test(m[KEY[s]].video_id || '') : m[KEY[s]].src));
 }
-export function canListen(h) { return hasRole('admin') && sourcesOf(h).length > 0; }
+// Viewer pages: admins only. Presenter screen (team = true): presenters too.
+const mayListen = (team) => hasRole('admin') || (!!team && hasRole('presenter'));
+export function canListen(h, team = false) { return mayListen(team) && sourcesOf(h).length > 0; }
 export function playingId() { return st.hymn && st.hymn.id; }
 
 /** Button for the hymn page; empty for everyone but admins. */
@@ -53,8 +57,9 @@ export function listenButton(h) {
   return `<button class="btn sm" id="listenBtn" aria-pressed="${on}">🎹 ${on ? T('Listening', 'Pinakikinggan') : T('Listen', 'Pakinggan')}</button>`;
 }
 
-export function openPlayer(h, prefer) {
-  if (!canListen(h)) return;
+export function openPlayer(h, prefer, opts = {}) {
+  if (!canListen(h, opts.team)) return;
+  st.team = !!opts.team;
   const srcs = sourcesOf(h);
   build();
   stopAll();
@@ -67,7 +72,7 @@ export function openPlayer(h, prefer) {
 export function closePlayer() {
   if (!el) return;
   stopAll();
-  st.hymn = null; st.src = null; st.playing = false;
+  st.hymn = null; st.src = null; st.playing = false; st.team = false;
   el.hidden = true; el.innerHTML = ''; el.classList.remove('with-video', 'min', 'tucked', 'tuck-left', 'tuck-right'); st.min = false; st.tuck = null;
   document.body.classList.remove('has-player'); document.body.style.removeProperty('--ph');
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
@@ -88,9 +93,9 @@ function build() {
     new MutationObserver(sync).observe(lb, { attributes: true, attributeFilter: ['hidden'] });
     sync();
   }
-  // Never play on the projector screen or for someone who is no longer an admin.
+  // Never play on the projector screen or for someone who is no longer on the team.
   window.addEventListener('hashchange', () => { if (/^#\/screen\//.test(location.hash)) closePlayer(); });
-  document.addEventListener('auth', () => { if (st.hymn && !hasRole('admin')) closePlayer(); });
+  document.addEventListener('auth', () => { if (st.hymn && !mayListen(st.team)) closePlayer(); });
 }
 
 function credit() {

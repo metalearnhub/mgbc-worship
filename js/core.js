@@ -193,7 +193,7 @@ export async function syncOffline(force = false) {
 
 /* ---------- admin changes reach every device ----------
    Each admin edit sends a 'changed' signal on wh-admin. Open screens refresh what they show. */
-export const APP_V = '21';
+export const APP_V = '22';
 let adminT = null; const adminTables = new Set();
 export async function applyAdminChange(tables) {
   const all = tables.includes('*'); const has = (...n) => all || tables.some((t) => n.includes(t));
