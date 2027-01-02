@@ -4,9 +4,9 @@ import {
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline, hasRole, svcName, joinRoom, leaveRoom,
-} from './core.js?v=20';
-import { listenButton, openPlayer, playingId } from './player.js?v=20';
-import { isFamily, isShared, leadingNow, openShareSheet, pushSoon, lead, setFollowing, copyFamily, removeFamily, refreshFamily, stopSharing } from './family.js?v=20';
+} from './core.js?v=21';
+import { listenButton, openPlayer, playingId } from './player.js?v=21';
+import { isFamily, isShared, leadingNow, openShareSheet, pushSoon, lead, setFollowing, copyFamily, removeFamily, refreshFamily, stopSharing } from './family.js?v=21';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -328,7 +328,7 @@ export async function viewService(main, slug) {
   draw();
   subscribe(topic, 'slug');
   const off = onSnapshot((s) => { if (s.service.slug === slug) { snap = s; draw(); } });
-  return () => { off(); if (live.room !== slug) unsubscribe(topic); };
+  return () => { off(); unsubscribe(topic); }; // a joined gathering keeps its own hold on the channel
 }
 
 /* ---------- PAST SUNDAYS ---------- */

@@ -193,7 +193,7 @@ export async function syncOffline(force = false) {
 
 /* ---------- admin changes reach every device ----------
    Each admin edit sends a 'changed' signal on wh-admin. Open screens refresh what they show. */
-export const APP_V = '20';
+export const APP_V = '21';
 let adminT = null; const adminTables = new Set();
 export async function applyAdminChange(tables) {
   const all = tables.includes('*'); const has = (...n) => all || tables.some((t) => n.includes(t));
@@ -313,7 +313,8 @@ export function svcName(service, lang = prefs.lang) {
 const RKEY = 'mgbc.room';
 export function joinRoom(slug) {
   if (!slug) return;
-  if (live.room && live.room !== slug) leaveRoom();
+  if (live.room === slug) { localStorage.setItem(RKEY, JSON.stringify({ slug, at: Date.now() })); return; }
+  if (live.room) leaveRoom();
   live.room = slug;
   localStorage.setItem(RKEY, JSON.stringify({ slug, at: Date.now() }));
   subscribe('wh-live-' + slug, 'room');
@@ -342,13 +343,33 @@ export async function refreshRoom() {
   if (!s || !s.service || s.service.status === 'ended') { leaveRoom(); return; }
   acceptSnapshot(s, 'room');
 }
+/* Realtime channels are shared by topic and counted: two screens (or a screen and a joined
+   gathering) can watch the same topic, and one leaving never cuts off the other. */
+const chanRefs = {};
 export function subscribe(topic, source) {
+  chanRefs[topic] = (chanRefs[topic] || 0) + 1;
   if (live.channels[topic]) return live.channels[topic];
   const ch = sb.channel(topic).on('broadcast', { event: 'snapshot' }, ({ payload }) => acceptSnapshot(payload, source))
-    .subscribe((status) => { if (status === 'SUBSCRIBED' && source === 'now') refreshLiveNow(); if (status === 'SUBSCRIBED' && source === 'room') refreshRoom(); });
+    .subscribe((status) => {
+      if (status !== 'SUBSCRIBED') return;
+      if (source === 'now') refreshLiveNow();
+      else if (source === 'room') refreshRoom();
+      else if (topic.startsWith('wh-live-')) refreshSlug(topic.slice(8)); // catch anything sent while (re)connecting
+    });
   live.channels[topic] = ch; return ch;
 }
-export function unsubscribe(topic) { const ch = live.channels[topic]; if (ch) { sb.removeChannel(ch); delete live.channels[topic]; } }
+export function unsubscribe(topic) {
+  if (!chanRefs[topic]) return;
+  if (--chanRefs[topic] > 0) return;
+  delete chanRefs[topic];
+  const ch = live.channels[topic]; if (ch) { sb.removeChannel(ch); delete live.channels[topic]; }
+}
+/** Fetch one service's current state and pass it on like a broadcast (older states are ignored). */
+export async function refreshSlug(slug, source = 'slug') {
+  const s = await getServiceSnapshot(slug).catch(() => null);
+  if (s && s.service) acceptSnapshot(s, source);
+  return s;
+}
 export async function refreshLiveNow() {
   const { data, error } = await sb.rpc('wh_live_now');
   if (error) return;

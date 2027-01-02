@@ -3,11 +3,11 @@ import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
   live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
   watchAdmin, applyAdminChange, APP_V, loadOffline, syncOffline, offline, resumeRoom, refreshRoom,
-} from './core.js?v=20';
+} from './core.js?v=21';
 window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V, offline, syncOffline };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=20';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=20';
-import { openFamily, watchFamily, pushShared, refreshFamily } from './family.js?v=20';
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=21';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=21';
+import { openFamily, watchFamily, pushShared, refreshFamily } from './family.js?v=21';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');

@@ -4,7 +4,7 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting, fmtShortDate, myLists, openSheet, closeSheet,
-} from './core.js?v=20';
+} from './core.js?v=21';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -475,6 +475,20 @@ export async function drawLineupImage(snap, lang = 'en', link = null, withQr = t
 function sectionLabelLang(key, fb, lang) { const l = data.lsec.find((s) => s.key === key); return l ? (lang === 'tl' ? l.label_tl || l.label_en : l.label_en) : fb; }
 function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
 
+/* A private gathering started from one of My line-ups keeps following that list on this phone:
+   reorder, add or remove hymns there and the gathering (projector and phones) updates. */
+const PSRC = 'mgbc.privsrc';
+const privSrcMap = () => { try { return JSON.parse(localStorage.getItem(PSRC) || '{}') || {}; } catch { return {}; } };
+function setPrivSrc(serviceId, listId) { const m = privSrcMap(); if (listId) m[serviceId] = listId; else delete m[serviceId]; localStorage.setItem(PSRC, JSON.stringify(m)); }
+function privSrcList(serviceId, title) {
+  const lists = myLists(); const id = privSrcMap()[serviceId];
+  if (id) return lists.find((l) => l.id === id) || null;
+  const byName = title && lists.filter((l) => (l.name || '').trim().toLowerCase() === title.trim().toLowerCase());
+  if (byName && byName.length === 1) { setPrivSrc(serviceId, byName[0].id); return byName[0]; }
+  return null;
+}
+const listSig = (items) => (items || []).filter((x) => x.hymn_id).map((x) => x.hymn_id + ':' + (x.language || '')).join('|');
+
 /* ================= PRESENTER =================
    #/present        the Sunday presenter (church Live on every phone)
    #/present?p=ID   a private gathering: same controls, but only its own projector link and the phones
@@ -496,10 +510,27 @@ export async function viewPresent(main, q) {
       privList = pl || [];
     }
     snap = d; sid = d && d.service_id; const newSlug = d && d.service.slug;
+    if (pid && snap && await syncFromList()) { const r = await sb.rpc('wh_private_snapshot', { p_service: pid }); if (!r.error && r.data) { snap = r.data; sid = r.data.service_id; } }
     if (newSlug !== slug) { if (topic) unsubscribe(topic); slug = newSlug; if (slug) { topic = 'wh-live-' + slug; subscribe(topic, 'slug'); } }
     await ensureHymn(); draw();
   };
   const curItem = () => snap && (snap.items || []).find((i) => i.id === (snap.live || {}).item_id);
+  // Private gathering from My line-ups: bring its order in step with the list on this phone.
+  let syncing = false;
+  const syncFromList = async (force = false) => {
+    if (!pid || !snap || syncing || snap.service.status === 'ended') return false;
+    const l = privSrcList(sid, snap.service.title); if (!l) return false;
+    const want = (l.items || []).filter((x) => x.hymn_id).slice(0, 150);
+    const have = [...(snap.items || [])].sort((a, b) => a.position - b.position).filter((x) => x.hymn_id);
+    const sigHave = have.map((x) => x.hymn_id).join('|'), sigWant = want.map((x) => x.hymn_id).join('|');
+    if (!want.length || (!force && sigHave === sigWant)) return false;
+    syncing = true;
+    const { error } = await sb.rpc('wh_private_set_items', { p_service: sid, p_items: want.map((x) => ({ hymn_id: x.hymn_id, language: x.language || null })) });
+    syncing = false;
+    if (error) { toast(error.message); return false; }
+    toast(T('Line-up updated from My line-ups', 'Na-update ang line-up mula sa Aking line-up'));
+    return true;
+  };
   const ensureHymn = async () => { const it = curItem(); hymn = it && it.hymn_id ? await getHymn(it.hymn_id).catch(() => null) : null; };
   const present = async (itemId, orderIndex = 0, language = null, blank = false) => {
     if (busy) return; busy = true;
@@ -524,6 +555,18 @@ export async function viewPresent(main, q) {
         <p class="muted small" style="margin:6px 0 0">${pid ? T('These settings are for this gathering only. Changes show on its projector right away.', 'Para sa pagtitipong ito lang ang mga setting na ito. Agad lalabas sa projector nito.') : T('Changes show on the projector right away.', 'Agad lalabas sa projector ang pagbabago.')}</p></div>`;
   };
 
+  const srcCard = () => {
+    const l = privSrcList(sid, snap.service.title);
+    const lists = myLists().filter((x) => (x.items || []).some((i) => i.hymn_id));
+    if (l) return `<div class="card"><div class="row wrap"><b class="grow">☰ ${T('Follows', 'Sumusunod sa')} “${esc(l.name)}”</b><a class="btn sm" href="#/mine/${encodeURIComponent(l.id)}">${T('Edit list', 'I-edit ang listahan')}</a></div>
+      <p class="muted small" style="margin:6px 0 0">${T('Reorder, add or remove hymns in this list on this phone, and the gathering’s line-up, projector and phones update.', 'Ayusin, dagdagan o bawasan ang himno sa listahang ito sa phone na ito, at mag-a-update ang line-up, projector at mga phone.')}</p>
+      <button class="btn sm" id="srcOff" style="margin-top:8px">${T('Stop following this list', 'Huwag nang sundan ang listahan')}</button></div>`;
+    if (!lists.length) return '';
+    return `<div class="card"><b>☰ ${T('Follow one of My line-ups', 'Sundan ang isa sa Aking line-up')}</b>
+      <p class="muted small" style="margin:6px 0 8px">${T('Changes to that list on this phone then update this gathering.', 'Ang pagbabago sa listahang iyon sa phone na ito ay mag-a-update sa pagtitipon.')}</p>
+      <div class="row wrap"><select id="srcPick" class="grow" aria-label="${T('My line-ups', 'Aking line-up')}">${lists.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm primary" id="srcOn">${T('Follow', 'Sundan')}</button></div></div>`;
+  };
+
   const headHtml = () => {
     if (pid) {
       const ended = snap && snap.service.status === 'ended';
@@ -531,6 +574,7 @@ export async function viewPresent(main, q) {
         <div class="row wrap" style="margin-top:8px"><h1 class="grow">🔒 ${esc(snap ? snap.service.title : T('Private gathering', 'Pribadong pagtitipon'))}</h1></div>
         <p class="muted small" style="margin:0 0 8px">${T('Private: only this gathering’s projector and the phones that opened its link follow what you show. The church Live on everyone’s phone is not touched.', 'Pribado: ang projector at mga phone lang na nagbukas ng link ng pagtitipong ito ang susunod. Hindi gagalawin ang Live ng simbahan.')}</p>
         ${snap ? projCard() : ''}
+        ${snap && !ended ? srcCard() : ''}
         ${snap && !ended ? `<div class="card"><div class="row wrap"><b class="grow">📱 ${T('Phones in the room', 'Mga phone sa pagtitipon')}</b><button class="btn sm primary" id="roomQr">${T('Show QR code', 'Ipakita ang QR code')}</button></div>
           <p class="muted small" style="margin:6px 0 0">${T('People scan the code or open the link. The hymn you show opens on their phones by itself.', 'I-scan ang code o buksan ang link. Kusang bubukas sa kanilang phone ang himnong ipinapakita mo.')}</p></div>` : ''}`;
     }
@@ -672,6 +716,8 @@ export async function viewPresent(main, q) {
     const cs = $('#copyScr'); if (cs) cs.onclick = () => copyText(screenLink());
     const rq = $('#roomQr'); if (rq) rq.onclick = () => roomSheet();
     const pn = $('#privNew'); if (pn) pn.onclick = () => newPrivateSheet();
+    const so = $('#srcOn'); if (so) so.onclick = async () => { setPrivSrc(sid, $('#srcPick').value); await syncFromList(true); load(); };
+    const sf = $('#srcOff'); if (sf) sf.onclick = () => { setPrivSrc(sid, '__none'); draw(); };
   };
   const copyText = async (txt) => { try { await navigator.clipboard.writeText(txt); toast(T('Link copied', 'Nakopya ang link')); } catch { prompt(T('Copy this link', 'Kopyahin ang link na ito'), txt); } };
   // QR code for the phones in the room.
@@ -716,6 +762,7 @@ export async function viewPresent(main, q) {
         $('#pgGo', s).disabled = true;
         const { data: r, error } = await sb.rpc('wh_private_create', args);
         if (error) { $('#pgGo', s).disabled = false; return toast(/no hymns/.test(error.message) ? T('That line-up has no hymns.', 'Walang himno ang line-up na iyon.') : error.message); }
+        if (src !== 'svc') setPrivSrc(r.id, src.slice(5));
         closeSheet(); go('#/present?p=' + encodeURIComponent(r.id));
       };
     });
@@ -727,9 +774,12 @@ export async function viewPresent(main, q) {
   // Admin edits (names, hymn words, numbers, times) show here without a reload.
   const onAdmin = () => { if (!busy) load(); };
   document.addEventListener('admin-changed', onAdmin);
+  const onStore = (e) => { if (pid && (!e || e.key === null || e.key === 'mgbc.mine' || e.key === PSRC)) syncFromList().then((ch) => ch && load()); };
+  const onVis = () => { if (document.visibilityState === 'visible') onStore(); };
+  window.addEventListener('storage', onStore); document.addEventListener('visibilitychange', onVis);
   const key = (e) => { if (e.target.closest('input,textarea,select')) return; if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); $('#next') && $('#next').click(); } if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); $('#prev') && $('#prev').click(); } };
   document.addEventListener('keydown', key);
-  return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); document.removeEventListener('admin-changed', onAdmin); };
+  return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); document.removeEventListener('admin-changed', onAdmin); window.removeEventListener('storage', onStore); document.removeEventListener('visibilitychange', onVis); };
 }
 
 /* ================= PROJECTOR SCREEN =================
@@ -739,6 +789,7 @@ export async function viewScreen(main, slug) {
   const topic = 'wh-live-' + slug; subscribe(topic, 'slug');
   let tok = 0;
   let shown = null; // what the screen showed last: { item, oi, next }
+  let nBlocks = 0; // verses in the hymn on screen, for the keyboard
   const draw = async () => {
     const my = ++tok;
     const L = (snap && snap.live) || {};
@@ -751,7 +802,7 @@ export async function viewScreen(main, slug) {
         if (my !== tok) return;
         if (h) {
           const lang = pickLang(h, L.language || it.language);
-          const blocks = hymnBlocks(h, lang);
+          const blocks = hymnBlocks(h, lang); nBlocks = blocks.length;
           const i = L.order_index || 0; const b = blocks[i];
           const amen = needsAmen(blocks) && i === blocks.length - 1;
           if (b) inner = `<div class="s-text" id="st">${opts.labels ? `<span class="lbl">${esc(blockLabel(b, lang))}</span>` : ''}${b.lines.map((l) => esc(cleanLine(l))).join('<br>')}${amen ? '<br><span class="s-amen">Amen</span>' : ''}</div>`;
@@ -820,13 +871,63 @@ export async function viewScreen(main, slug) {
   };
   const full = () => { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {}); };
   main.addEventListener('click', full);
+  // Keyboard (or a presentation clicker) on the projector computer works like the presenter's buttons.
+  // Nothing appears on the screen. Only a device signed in as presenter or admin can move it.
+  let kbusy = false;
+  const move = async (itemId, oi, language, blank) => {
+    const sid = snap && snap.service_id;
+    if (kbusy || !snap || snap.service.status === 'ended') return;
+    kbusy = true;
+    let serviceId = sid;
+    if (!serviceId) { const { data: r } = await sb.from('wh_services').select('id').eq('slug', slug).maybeSingle(); serviceId = r && r.id; if (serviceId) snap.service_id = serviceId; }
+    const { data: Lr, error } = serviceId ? await sb.rpc('wh_present', { p_service: serviceId, p_item: itemId, p_order_index: oi, p_line: null, p_language: language, p_blank: !!blank }) : { error: true };
+    kbusy = false;
+    if (error) { console.warn('Projector keys need a presenter or admin sign-in on this computer.', error); return; }
+    if (Lr && (!snap.live || (Lr.seq || 0) >= (snap.live.seq || 0))) { snap = { ...snap, live: { ...(snap.live || {}), ...Lr, is_live: snap.live ? snap.live.is_live : Lr.is_live } }; draw(); }
+  };
+  const key = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!snap || !auth.session || !hasRole('presenter', 'admin')) return;
+    const L = snap.live || {}; const all = groupItems(snap).flatMap((g) => g.items);
+    const idx = all.findIndex((x) => x.id === L.item_id); const it = all[idx];
+    const lang = L.language || (it && it.language) || null; const oi = L.order_index || 0; const k = e.key;
+    let act = null;
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n', 'N'].includes(k)) act = () => {
+      if (!it) { const f = all[0]; return f && move(f.id, 0, f.language || null, false); }
+      if (L.blank) return move(it.id, oi, lang, false);
+      if (oi < nBlocks - 1) return move(it.id, oi + 1, lang, false);
+      const n = all[idx + 1]; if (n) move(n.id, 0, n.language || null, false);
+    };
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P'].includes(k)) act = () => {
+      if (!it) return;
+      if (L.blank) return move(it.id, oi, lang, false);
+      if (oi > 0) return move(it.id, oi - 1, lang, false);
+      const pv = all[idx - 1]; if (pv) move(pv.id, 0, pv.language || null, false);
+    };
+    else if (['b', 'B', '.', 'w', 'W'].includes(k)) act = () => it && move(it.id, oi, lang, !L.blank);
+    else if (k === 'Home') act = () => it && move(it.id, 0, lang, false);
+    else if (k === 'End') act = () => it && nBlocks && move(it.id, nBlocks - 1, lang, false);
+    else if (/^[1-9]$/.test(k)) act = () => it && +k <= nBlocks && move(it.id, +k - 1, lang, false);
+    if (!act) return;
+    e.preventDefault(); act();
+  };
+  document.addEventListener('keydown', key);
+  // Safety net: if the live link dropped for any reason, catch up by itself.
+  const poll = setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
+    const s = await getServiceSnapshot(slug).catch(() => null);
+    if (!s || !s.service || !snap) return;
+    const a = JSON.stringify([s.live, s.service.status, s.service.screen_opts, (s.items || []).map((i) => i.id)]);
+    const b = JSON.stringify([snap.live, snap.service.status, snap.service.screen_opts, (snap.items || []).map((i) => i.id)]);
+    if (a !== b && (!snap.live || !s.live || (s.live.seq || 0) >= (snap.live.seq || 0))) { snap = { ...s, service_id: snap.service_id }; draw(); }
+  }, 15000);
   watchSettings(); await loadSettings().catch(() => {});
   const onSet = () => draw(); document.addEventListener('settings', onSet); document.addEventListener('admin-changed', onSet);
   await draw();
-  const off = onSnapshot((s) => { if (s.service.slug === slug) { snap = s; draw(); } });
+  const off = onSnapshot((s) => { if (s.service.slug === slug) { if (snap && snap.live && s.live && (s.live.seq || 0) < (snap.live.seq || 0)) return; snap = { ...s, service_id: snap && snap.service_id }; draw(); } });
   window.addEventListener('resize', fit);
   document.addEventListener('fullscreenchange', fit);
-  return () => { off(); unsubscribe(topic); main.removeEventListener('click', full); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fit); document.removeEventListener('settings', onSet); document.removeEventListener('admin-changed', onSet); };
+  return () => { off(); unsubscribe(topic); clearInterval(poll); document.removeEventListener('keydown', key); main.removeEventListener('click', full); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fit); document.removeEventListener('settings', onSet); document.removeEventListener('admin-changed', onSet); };
 }
 function numText(numbers, lang) { const m = mainNum(numbers, lang); return m ? `${m.book === 'church' ? '#' : bookShort(m.book) + ' '}${m.n}` : ''; }
 
