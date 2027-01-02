@@ -3,10 +3,10 @@ import {
   sb, $, $$, esc, debounce, toast, go, fmtDate, fmtTime, manilaToday, addDays, prefs, savePrefs, applyTheme, setScale,
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
-  groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline, hasRole,
-} from './core.js?v=19';
-import { listenButton, openPlayer, playingId } from './player.js?v=19';
-import { isFamily, isShared, leadingNow, openShareSheet, pushSoon, lead, setFollowing, copyFamily, removeFamily, refreshFamily, stopSharing } from './family.js?v=19';
+  groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline, hasRole, svcName, joinRoom, leaveRoom,
+} from './core.js?v=20';
+import { listenButton, openPlayer, playingId } from './player.js?v=20';
+import { isFamily, isShared, leadingNow, openShareSheet, pushSoon, lead, setFollowing, copyFamily, removeFamily, refreshFamily, stopSharing } from './family.js?v=20';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -115,7 +115,7 @@ function renderLiveSlot() {
   if (!s) { slot.innerHTML = ''; return; }
   const cur = (s.items || []).find((i) => i.id === (s.live && s.live.item_id)) || (s.items || []).find((i) => i.status === 'current');
   slot.innerHTML = `<a class="card live-card item" href="#/live" style="display:flex">
-    <div class="grow"><span class="live-tag"><i class="dot"></i> LIVE · ${esc(fmtDate(s.service.service_date))}</span>
+    <div class="grow"><span class="live-tag"><i class="dot"></i> LIVE · ${esc(svcName(s.service))}</span>
     <div class="t1" style="font-size:1.1rem;margin-top:4px">${cur ? esc(hymnTitle(cur, cur.language)) : T('The service is starting', 'Nagsisimula na ang pagsamba')}</div>
     <div class="t2">${T('Tap to follow along', 'Pindutin para sumabay')}</div></div><span class="btn sm primary">${T('Open', 'Buksan')}</span></a>`;
 }
@@ -266,7 +266,7 @@ export async function viewLive(main) {
     if (item && item.hymn_id && liveDrawn && liveDrawn.itemId === item.id && liveDrawn.lang === lang) { highlight(L); return; }
     liveDrawn = { itemId: item && item.id, lang };
     const head = `<div class="live-strip"><span class="live-tag"><i class="dot"></i> LIVE</span>
-      <span class="grow">${esc(item ? (item.kind === 'hymn' ? hymnTitle(item, lang) : (item.scripture_ref || item.title)) : fmtDate(s.service.service_date))}</span>${L.blank ? `<span class="muted small">${T('screen cleared', 'blangko')}</span>` : ''}</div>`;
+      <span class="grow">${esc(item ? (item.kind === 'hymn' ? hymnTitle(item, lang) : (item.scripture_ref || item.title)) : svcName(s.service))}</span>${L.blank ? `<span class="muted small">${T('screen cleared', 'blangko')}</span>` : ''}</div>`;
     let body = '';
     const anySung = (s.items || []).some((i) => i.status === 'done');
     if (!item) body = anySung
@@ -276,12 +276,12 @@ export async function viewLive(main) {
       const h = await getHymn(item.hymn_id).catch(() => null);
       if (live.snap !== s) { liveDrawn = null; return draw(); } // changed while loading
       body = h ? renderHymnHTML(h, pickLang(h, lang), { cur: L.blank ? -1 : L.order_index, line: L.line_index, noAdd: false, noListen: true }) : `<p class="t1">${esc(item.title)}</p>`;
-      main.innerHTML = head + body + `<h2>${T('Today’s line-up', 'Line-up ngayon')}</h2><div class="card">${lineupList(s, { liveLinks: true })}</div>`;
+      main.innerHTML = head + body + `<h2>${s.service.private ? T('Line-up', 'Line-up') : T('Today’s line-up', 'Line-up ngayon')}</h2><div class="card">${lineupList(s, { liveLinks: true })}</div>`;
       $$('[data-lang]', main).forEach((b) => b.onclick = () => { live.following = false; go(`#/h/${encodeURIComponent(h.id)}?lang=${b.dataset.lang}`); });
       const am = $('#addMine', main); if (am && h) am.onclick = () => addToMine({ hymn_id: h.id, title_en: h.title_en, title_tl: h.title_tl, numbers: h.numbers, language: lang });
       highlight(L, true); return;
     } else body = `<div class="card"><div class="lyrics"><div class="block cur"><span class="ln">${esc(item.scripture_ref || item.title || '')}</span></div></div></div>`;
-    main.innerHTML = head + body + `<h2>${T('Today’s line-up', 'Line-up ngayon')}</h2><div class="card">${lineupList(s, { liveLinks: true })}</div>`;
+    main.innerHTML = head + body + `<h2>${s.service.private ? T('Line-up', 'Line-up') : T('Today’s line-up', 'Line-up ngayon')}</h2><div class="card">${lineupList(s, { liveLinks: true })}</div>`;
   };
   await draw();
   const off = onSnapshot(() => { if (location.hash.startsWith('#/live')) draw(); });
@@ -312,16 +312,23 @@ export async function viewService(main, slug) {
   let snap = await getServiceSnapshot(slug).catch(() => null);
   const draw = () => {
     if (!snap) { main.innerHTML = `<p class="err">${T('This day was not found.', 'Hindi nahanap ang araw na ito.')}</p>`; return; }
-    const st = snap.service.status;
+    const st = snap.service.status, priv = !!snap.service.private;
     const pill = isLiveSnap(snap) ? '<span class="status-pill live">LIVE</span>' : st === 'ended' ? `<span class="status-pill">${T('Done', 'Tapos na')}</span>` : '';
-    main.innerHTML = `<div class="row wrap"><h1 class="grow">${esc(fmtDate(snap.service.service_date))}</h1>${pill}</div>
-      ${isLiveSnap(snap) ? `<a class="btn primary wide" href="#/live">${T('Follow the live service', 'Sumabay sa live na pagsamba')}</a>` : ''}
+    const room = priv ? (st === 'ended'
+      ? `<div class="card"><p class="t1">${T('This gathering has ended.', 'Tapos na ang pagtitipong ito.')}</p><p class="muted">${T('You can still open the hymns below.', 'Mabubuksan pa rin ang mga himno sa ibaba.')}</p></div>`
+      : `<div class="card"><p class="t1">🔒 ${T('You are following this gathering.', 'Sinusundan mo ang pagtitipong ito.')}</p><p class="muted">${T('The hymn being sung opens on your phone by itself while the app is open.', 'Kusang bubukas sa phone mo ang inaawit na himno habang bukas ang app.')}</p><button class="btn sm" id="leaveRoom">${T('Stop following', 'Huwag nang sundan')}</button></div>`) : '';
+    main.innerHTML = `<div class="row wrap"><h1 class="grow">${esc(svcName(snap.service))}</h1>${pill}</div>
+      ${room}
+      ${isLiveSnap(snap) ? `<a class="btn primary wide" href="#/live">${priv ? T('Follow along now', 'Sumabay ngayon') : T('Follow the live service', 'Sumabay sa live na pagsamba')}</a>` : ''}
       <div class="card">${lineupList(snap, { liveLinks: isLiveSnap(snap) })}</div>`;
+    const lr = $('#leaveRoom', main); if (lr) lr.onclick = () => { leaveRoom(); toast(T('You stopped following this gathering.', 'Hindi mo na sinusundan ang pagtitipon.')); go('#/'); };
   };
+  // Opening a private gathering's link joins it: this phone follows it like the church Live.
+  if (snap && snap.service.private && snap.service.status !== 'ended') joinRoom(slug);
   draw();
   subscribe(topic, 'slug');
   const off = onSnapshot((s) => { if (s.service.slug === slug) { snap = s; draw(); } });
-  return () => { off(); unsubscribe(topic); };
+  return () => { off(); if (live.room !== slug) unsubscribe(topic); };
 }
 
 /* ---------- PAST SUNDAYS ---------- */

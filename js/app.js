@@ -2,12 +2,12 @@
 import {
   sb, $, $$, esc, go, toast, prefs, savePrefs, applyTheme, setScale, loadBasics, auth, refreshMe, hasRole,
   live, onSnapshot, subscribe, refreshLiveNow, isLiveSnap, hymnTitle, acceptSnapshot, data,
-  watchAdmin, applyAdminChange, APP_V, loadOffline, syncOffline, offline,
-} from './core.js?v=19';
+  watchAdmin, applyAdminChange, APP_V, loadOffline, syncOffline, offline, resumeRoom, refreshRoom,
+} from './core.js?v=20';
 window.mgbcDebug = { live, acceptSnapshot, data, applyAdminChange, APP_V, offline, syncOffline };
-import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=19';
-import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=19';
-import { openFamily, watchFamily, pushShared, refreshFamily } from './family.js?v=19';
+import { viewHome, viewHymn, viewLive, viewService, viewPast, viewMine, viewBooks, viewSettings, backToLive } from './viewer.js?v=20';
+import { viewSignin, viewLeader, viewPresent, viewScreen, viewAdmin } from './team.js?v=20';
+import { openFamily, watchFamily, pushShared, refreshFamily } from './family.js?v=20';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const main = $('#main');
@@ -248,6 +248,7 @@ window.addEventListener('hashchange', route);
   refreshMe().then(() => { const r = parse().parts[0]; if (TEAM_ROUTES.includes(r)) route(); });
   subscribe('wh-live-now', 'now');
   await refreshLiveNow();
+  await resumeRoom(); // a private gathering this phone joined, if it is still going
   // If a service is live with an open hymn when someone arrives on the home page, take them to it.
   const L = live.snap && live.snap.live;
   if (live.snap && isLiveSnap(live.snap) && L && L.item_id) {
@@ -256,14 +257,14 @@ window.addEventListener('hashchange', route);
   }
   await route();
   // Safety net: re-check the live state now and then, and whenever the app comes back to the front.
-  setInterval(() => document.visibilityState === 'visible' && refreshLiveNow(), 30000);
+  setInterval(() => { if (document.visibilityState === 'visible') { refreshLiveNow(); refreshRoom(); } }, 30000);
   watchAdmin();
   watchFamily(); pushShared();
   // A phone that slept may have missed admin changes or a new version: check when it comes back.
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-    refreshLiveNow(); checkVersion(); syncOffline(); refreshFamily();
+    refreshLiveNow(); refreshRoom(); checkVersion(); syncOffline(); refreshFamily();
     if (hiddenAt && Date.now() - hiddenAt > 20000) applyAdminChange(['*']);
   });
   setTimeout(checkVersion, 3000);

@@ -3,8 +3,8 @@ import {
   sb, $, $$, esc, debounce, toast, go, fmtDate, fmtTime, manilaToday, addDays, weekday, prefs, data, bookShort, bookName,
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
-  loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting,
-} from './core.js?v=19';
+  loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting, fmtShortDate, myLists, openSheet, closeSheet,
+} from './core.js?v=20';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -475,16 +475,26 @@ export async function drawLineupImage(snap, lang = 'en', link = null, withQr = t
 function sectionLabelLang(key, fb, lang) { const l = data.lsec.find((s) => s.key === key); return l ? (lang === 'tl' ? l.label_tl || l.label_en : l.label_en) : fb; }
 function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
 
-/* ================= PRESENTER ================= */
+/* ================= PRESENTER =================
+   #/present        the Sunday presenter (church Live on every phone)
+   #/present?p=ID   a private gathering: same controls, but only its own projector link and the phones
+                    that opened its link follow along. The church Live is never touched. */
 export async function viewPresent(main, q) {
   if (!needRole(main, ['presenter', 'admin'], T('The presenter screen', 'Ang presenter screen'))) return;
+  const pid = q.get('p');
   let date = q.get('d') || manilaToday();
-  let snap = null, sid = null, slug = null, hymn = null, topic = null, busy = false;
+  let snap = null, sid = null, slug = null, hymn = null, topic = null, busy = false, privList = [];
   let preview = null; // verse the presenter is reading on this screen only: { item, oi }
 
   const load = async () => {
-    const { data: d, error } = await sb.rpc('wh_team_snapshot', { p_date: date });
+    const { data: d, error } = pid
+      ? await sb.rpc('wh_private_snapshot', { p_service: pid })
+      : await sb.rpc('wh_team_snapshot', { p_date: date });
     if (error) { main.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+    if (!pid) {
+      const { data: pl } = await sb.from('wh_services').select('id,title,status,created_at').eq('is_private', true).neq('status', 'ended').order('created_at', { ascending: false }).limit(8);
+      privList = pl || [];
+    }
     snap = d; sid = d && d.service_id; const newSlug = d && d.service.slug;
     if (newSlug !== slug) { if (topic) unsubscribe(topic); slug = newSlug; if (slug) { topic = 'wh-live-' + slug; subscribe(topic, 'slug'); } }
     await ensureHymn(); draw();
@@ -498,38 +508,71 @@ export async function viewPresent(main, q) {
     if (error) return toast(error.message);
     await load();
   };
+  // Projector look: a private gathering keeps its own, so the church projector is not changed.
+  const screenOpts = () => (pid ? { ...data.screen, ...((snap && snap.service.screen_opts) || {}) } : data.screen);
+  const roomLink = () => `${appUrl()}#/s/${encodeURIComponent(slug)}`;
+  const screenLink = () => `${appUrl()}#/screen/${encodeURIComponent(slug)}`;
 
-  const draw = () => {
+  const projCard = () => {
+    const o = screenOpts();
+    return `<div class="card" id="projCard"><div class="row wrap"><b class="grow">🖥 ${T('Projector screen', 'Projector screen')}</b>${slug ? `<a class="btn sm" target="_blank" href="#/screen/${encodeURIComponent(slug)}">${T('Open', 'Buksan')}</a>${pid ? `<button class="btn sm" id="copyScr">${T('Copy link', 'Kopyahin ang link')}</button>` : ''}` : ''}</div>
+        ${pid ? `<p class="muted small" style="margin:6px 0 0">${T('Open this on the computer connected to the projector at the gathering.', 'Buksan ito sa computer na nakakabit sa projector sa pagtitipon.')}</p>` : ''}
+        <div class="seg" role="group" style="margin-top:8px" aria-label="${T('Projector theme', 'Tema ng projector')}">${[['dark', T('Dark screen', 'Madilim')], ['light', T('Light screen', 'Maliwanag')]].map(([k, v]) => `<button data-st="${k}" aria-pressed="${(o.theme || 'dark') === k}">${v}</button>`).join('')}</div>
+        <div class="checks" style="margin-top:8px"><label><input type="checkbox" data-so="title" ${o.title ? 'checked' : ''}> ${T('Show hymn title', 'Ipakita ang pamagat')}</label>
+          <label><input type="checkbox" data-so="labels" ${o.labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label>
+          <label><input type="checkbox" data-so="next" ${o.next ? 'checked' : ''}> ${T('Show next verse faintly at the bottom, with a slide when you switch', 'Ipakita nang malabo ang susunod na talata sa ibaba, may slide sa paglipat')}</label></div>
+        <p class="muted small" style="margin:6px 0 0">${pid ? T('These settings are for this gathering only. Changes show on its projector right away.', 'Para sa pagtitipong ito lang ang mga setting na ito. Agad lalabas sa projector nito.') : T('Changes show on the projector right away.', 'Agad lalabas sa projector ang pagbabago.')}</p></div>`;
+  };
+
+  const headHtml = () => {
+    if (pid) {
+      const ended = snap && snap.service.status === 'ended';
+      return `<div class="row wrap"><a class="btn sm" href="#/present">‹ ${T('Sunday presenter', 'Presenter ng Linggo')}</a></div>
+        <div class="row wrap" style="margin-top:8px"><h1 class="grow">🔒 ${esc(snap ? snap.service.title : T('Private gathering', 'Pribadong pagtitipon'))}</h1></div>
+        <p class="muted small" style="margin:0 0 8px">${T('Private: only this gathering’s projector and the phones that opened its link follow what you show. The church Live on everyone’s phone is not touched.', 'Pribado: ang projector at mga phone lang na nagbukas ng link ng pagtitipong ito ang susunod. Hindi gagalawin ang Live ng simbahan.')}</p>
+        ${snap ? projCard() : ''}
+        ${snap && !ended ? `<div class="card"><div class="row wrap"><b class="grow">📱 ${T('Phones in the room', 'Mga phone sa pagtitipon')}</b><button class="btn sm primary" id="roomQr">${T('Show QR code', 'Ipakita ang QR code')}</button></div>
+          <p class="muted small" style="margin:6px 0 0">${T('People scan the code or open the link. The hymn you show opens on their phones by itself.', 'I-scan ang code o buksan ang link. Kusang bubukas sa kanilang phone ang himnong ipinapakita mo.')}</p></div>` : ''}`;
+    }
     const days = [manilaToday(), ...[1, 2, 3, 4, 5, 6, 7].map((n) => addDays(manilaToday(), n))].filter((d, i) => i === 0 || weekday(d) === 0);
-    const head = `<div class="row wrap"><h1 class="grow">${T('Present', 'Mag-present')}</h1></div>
+    return `<div class="row wrap"><h1 class="grow">${T('Present', 'Mag-present')}</h1></div>
       <div class="row wrap" style="gap:8px">${days.map((d) => `<button class="btn sm" data-d="${d}" ${d === date ? 'style="border:2px solid var(--gold-fill)"' : ''}>${esc(d === manilaToday() ? T('Today', 'Ngayon') : fmtDate(d).replace(/, \d{4}$/, ''))}</button>`).join('')}
       <label class="btn sm datepick">📅 ${T('Other date', 'Ibang petsa')}<input type="date" id="pd" value="${date}" aria-label="${T('Other date', 'Ibang petsa')}"></label></div>
-      <div class="card" id="projCard"><div class="row wrap"><b class="grow">🖥 ${T('Projector screen', 'Projector screen')}</b>${slug ? `<a class="btn sm" target="_blank" href="#/screen/${encodeURIComponent(slug)}">${T('Open', 'Buksan')}</a>` : ''}</div>
-        <div class="seg" role="group" style="margin-top:8px" aria-label="${T('Projector theme', 'Tema ng projector')}">${[['dark', T('Dark screen', 'Madilim')], ['light', T('Light screen', 'Maliwanag')]].map(([k, v]) => `<button data-st="${k}" aria-pressed="${(data.screen.theme || 'dark') === k}">${v}</button>`).join('')}</div>
-        <div class="checks" style="margin-top:8px"><label><input type="checkbox" data-so="title" ${data.screen.title ? 'checked' : ''}> ${T('Show hymn title', 'Ipakita ang pamagat')}</label>
-          <label><input type="checkbox" data-so="labels" ${data.screen.labels ? 'checked' : ''}> ${T('Show verse labels', 'Ipakita ang Talata/Koro')}</label>
-          <label><input type="checkbox" data-so="next" ${data.screen.next ? 'checked' : ''}> ${T('Show next verse faintly at the bottom, with a slide when you switch', 'Ipakita nang malabo ang susunod na talata sa ibaba, may slide sa paglipat')}</label></div>
-        <p class="muted small" style="margin:6px 0 0">${T('Changes show on the projector right away.', 'Agad lalabas sa projector ang pagbabago.')}</p></div>
+      <div class="card" id="privCard"><div class="row wrap"><b class="grow">🔒 ${T('Private gathering', 'Pribadong pagtitipon')}</b><button class="btn sm" id="privNew">${T('Present privately', 'I-present nang pribado')}</button></div>
+        <p class="muted small" style="margin:6px 0 0">${T('Project a line-up at one place only, like a Bible study, a youth meeting or a home visit. The church Live on everyone’s phone is not touched.', 'I-project ang line-up sa isang lugar lang, gaya ng Bible study, youth meeting o pagdalaw sa bahay. Hindi gagalawin ang Live ng simbahan.')}</p>
+        ${privList.length ? `<div style="margin-top:8px">${privList.map((p) => `<div class="item"><div class="grow"><div class="t1">${esc(p.title)}</div><div class="muted small">${T('Started', 'Sinimulan')} ${esc(fmtShortDate(p.created_at))} · ${esc(fmtTime(p.created_at))}</div></div><a class="btn sm primary" href="#/present?p=${encodeURIComponent(p.id)}">${T('Open', 'Buksan')}</a></div>`).join('')}</div>` : ''}</div>
+      ${projCard()}
       <p class="t1" style="margin:10px 0 4px">${esc(fmtDate(date))}</p>`;
-    if (!snap) { main.innerHTML = head + `<div class="card"><p>${T('No line-up has been sent for this day yet.', 'Wala pang naipadalang line-up para sa araw na ito.')}</p><a class="btn" href="#/leader?d=${date}">${T('Pick a line-up', 'Pumili ng line-up')}</a></div>`; bindHead(); return; }
+  };
+
+  const draw = () => {
+    const head = headHtml();
+    if (!snap) {
+      main.innerHTML = head + (pid
+        ? `<div class="card"><p>${T('This private gathering was not found. It may have been deleted.', 'Hindi nahanap ang pribadong pagtitipong ito. Baka nabura na.')}</p><a class="btn" href="#/present">${T('Back', 'Bumalik')}</a></div>`
+        : `<div class="card"><p>${T('No line-up has been sent for this day yet.', 'Wala pang naipadalang line-up para sa araw na ito.')}</p><a class="btn" href="#/leader?d=${date}">${T('Pick a line-up', 'Pumili ng line-up')}</a></div>`);
+      bindHead(); return;
+    }
     const st = snap.service.status, L = snap.live || {};
     const isLive = isLiveSnap(snap);
     const firstStart = (snap.sections || []).map((s) => s.starts_at).filter(Boolean).sort()[0];
     const stateLine = st === 'ended' ? `<span class="status-pill">${T('Ended', 'Tapos na')}</span>`
+      : pid ? `<span class="status-pill live">LIVE</span> <span class="muted small">${T('Only this gathering follows what you show.', 'Ang pagtitipong ito lang ang sumusunod sa ipinapakita mo.')}</span>`
       : isLive ? `<span class="status-pill live">LIVE</span> <span class="muted small">${T('Viewers follow what you show.', 'Sinusundan ng lahat ang ipinapakita mo.')}</span>`
       : `<span class="status-pill">${T('Rehearsal', 'Ensayo')}</span> <span class="muted small">${T('Viewers are not moved yet. Live starts by itself 2 minutes before', 'Hindi pa sumasabay ang viewers. Kusang magla-live 2 minuto bago ang')} ${esc(fmtTime(firstStart))}, ${T('or tap Start service.', 'o pindutin ang Simulan.')}</span>`;
     const it = curItem();
     const lang = it ? (L.language || it.language || 'en') : 'en';
     const testRun = !!(snap && snap.service && snap.service.test_run);
     const blocks = hymn ? hymnBlocks(hymn, pickLang(hymn, lang)) : [];
-    main.innerHTML = head + `
-      <div class="card"><div class="row wrap">${stateLine}</div>
-        <div class="row wrap" style="margin-top:10px">
-          ${st !== 'live' && st !== 'ended' ? (date === manilaToday() ? `<button class="btn primary" id="start">▶ ${T('Start service', 'Simulan ang pagsamba')}</button>` : `<button class="btn" id="testStart">▶ ${T('Test with viewers', 'Subukan kasama ang viewers')}</button><span class="muted small" style="flex-basis:100%">${T('Phones on the viewer follow and highlight the verse. Ending the test puts this Sunday back as it was.', 'Susunod ang mga phone at may highlight ang talata. Pag tinapos, babalik sa dati ang Linggong ito.')}</span>`) : ''}
+    const controls = pid
+      ? `${st !== 'ended' ? `<button class="btn danger" id="pEnd">■ ${T('End gathering', 'Tapusin ang pagtitipon')}</button>` : `<button class="btn" id="pReopen">${T('Reopen', 'Buksan muli')}</button><button class="btn danger" id="pDel">${T('Delete', 'Burahin')}</button>`}`
+      : `${st !== 'live' && st !== 'ended' ? (date === manilaToday() ? `<button class="btn primary" id="start">▶ ${T('Start service', 'Simulan ang pagsamba')}</button>` : `<button class="btn" id="testStart">▶ ${T('Test with viewers', 'Subukan kasama ang viewers')}</button><span class="muted small" style="flex-basis:100%">${T('Phones on the viewer follow and highlight the verse. Ending the test puts this Sunday back as it was.', 'Susunod ang mga phone at may highlight ang talata. Pag tinapos, babalik sa dati ang Linggong ito.')}</span>`) : ''}
           ${st === 'live' && testRun ? `<span class="badge gold">${T('Test run', 'Pagsubok')}</span><button class="btn danger" id="testEnd">■ ${T('End test', 'Tapusin ang pagsubok')}</button>` : ''}
           ${st === 'live' && !testRun ? `<button class="btn danger" id="end">■ ${T('End service', 'Tapusin')}</button>` : ''}
-          ${st === 'ended' ? `<button class="btn" id="reopen">${T('Reopen', 'Buksan muli')}</button>` : ''}
-        </div>
+          ${st === 'ended' ? `<button class="btn" id="reopen">${T('Reopen', 'Buksan muli')}</button>` : ''}`;
+    main.innerHTML = head + `
+      <div class="card"><div class="row wrap">${stateLine}</div>
+        <div class="row wrap" style="margin-top:10px">${controls}</div>
 </div>
       ${it ? `<div class="card" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
         <div class="row wrap"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
@@ -596,17 +639,86 @@ export async function viewPresent(main, q) {
     const t1 = $('#testStart'); if (t1) t1.onclick = async () => { const { error } = await sb.rpc('wh_start_test', { p_service: sid }); if (error) return toast(error.message); toast(T('Test started. Viewers follow now.', 'Nagsimula ang pagsubok.')); load(); };
     const t2 = $('#testEnd'); if (t2) t2.onclick = async () => { const { error } = await sb.rpc('wh_end_test', { p_service: sid }); if (error) return toast(error.message); toast(T('Test ended. This Sunday is back as it was.', 'Tapos ang pagsubok.')); load(); };
     const r1 = $('#reopen'); if (r1) r1.onclick = async () => { await sb.from('wh_services').update({ status: 'scheduled', ended_at: null }).eq('id', sid); load(); };
+    // Private gathering: end, reopen, delete.
+    const pe = $('#pEnd'); if (pe) pe.onclick = async () => {
+      if (!confirm(T('End this gathering? Its projector goes blank and phones stop following.', 'Tapusin ang pagtitipong ito? Magiging blangko ang projector at titigil ang pagsunod ng mga phone.'))) return;
+      const { error } = await sb.from('wh_services').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', sid);
+      if (error) return toast(error.message); toast(T('Gathering ended', 'Tapos na ang pagtitipon')); load();
+    };
+    const pr = $('#pReopen'); if (pr) pr.onclick = async () => {
+      const { error } = await sb.from('wh_services').update({ status: 'live', ended_at: null }).eq('id', sid);
+      if (error) return toast(error.message); load();
+    };
+    const pdl = $('#pDel'); if (pdl) pdl.onclick = async () => {
+      if (!confirm(T('Delete this private gathering? This cannot be undone.', 'Burahin ang pribadong pagtitipong ito? Hindi na ito maibabalik.'))) return;
+      const { error } = await sb.from('wh_services').delete().eq('id', sid).eq('is_private', true);
+      if (error) return toast(error.message); toast(T('Deleted', 'Nabura')); go('#/present');
+    };
   };
   const bindHead = () => {
     const saveSo = async (patch) => {
-      const v = { ...data.screen, ...Object.fromEntries($$('[data-so]').map((x) => [x.dataset.so, x.checked])), ...patch };
-      const err = await saveSetting('screen', v);
+      const v = { ...screenOpts(), ...Object.fromEntries($$('[data-so]').map((x) => [x.dataset.so, x.checked])), ...patch };
+      let err;
+      if (pid) {
+        snap.service.screen_opts = v;
+        ({ error: err } = await sb.from('wh_services').update({ screen_opts: v }).eq('id', sid));
+      } else err = await saveSetting('screen', v);
       toast(err ? err.message : T('Projector updated', 'Na-update ang projector'));
     };
     $$('[data-st]').forEach((b) => b.onclick = () => { $$('[data-st]').forEach((x) => x.setAttribute('aria-pressed', x === b)); saveSo({ theme: b.dataset.st }); });
     $$('[data-so]').forEach((c) => c.onchange = () => saveSo({}));
     $$('[data-d]').forEach((b) => b.onclick = () => { date = b.dataset.d; main.innerHTML = spinner; load(); });
     const pd = $('#pd'); if (pd) pd.onchange = (e) => { if (e.target.value) { date = e.target.value; main.innerHTML = spinner; load(); } };
+    const cs = $('#copyScr'); if (cs) cs.onclick = () => copyText(screenLink());
+    const rq = $('#roomQr'); if (rq) rq.onclick = () => roomSheet();
+    const pn = $('#privNew'); if (pn) pn.onclick = () => newPrivateSheet();
+  };
+  const copyText = async (txt) => { try { await navigator.clipboard.writeText(txt); toast(T('Link copied', 'Nakopya ang link')); } catch { prompt(T('Copy this link', 'Kopyahin ang link na ito'), txt); } };
+  // QR code for the phones in the room.
+  const roomSheet = () => {
+    const link = roomLink(); let qr = '';
+    if (window.qrcode) { const c = window.qrcode(0, 'M'); c.addData(link); c.make(); qr = c.createSvgTag(6, 3); }
+    openSheet(`<h2>📱 ${esc(snap.service.title)}</h2>
+      <p class="muted">${T('Phones that scan this or open the link follow this gathering only. No sign-in needed.', 'Ang mga phone na mag-scan nito o magbukas ng link ang susunod sa pagtitipong ito lang. Walang sign-in.')}</p>
+      <div class="qrbox">${qr}</div>
+      <input type="text" readonly value="${esc(link)}" id="rml" aria-label="${T('Link', 'Link')}" style="margin-top:10px">
+      <div class="row wrap" style="margin-top:8px">
+        ${navigator.share ? `<button class="btn primary grow" id="rms">${T('Send the link', 'Ipadala ang link')}</button>` : ''}
+        <button class="btn grow" id="rmc">${T('Copy link', 'Kopyahin ang link')}</button></div>
+      <button class="btn wide" style="margin-top:14px" id="rmx">${T('Close', 'Isara')}</button>`, (s) => {
+      const sh = $('#rms', s); if (sh) sh.onclick = () => navigator.share({ title: snap.service.title + ' · MGBC Hymns', text: T('Follow the hymns: ', 'Sumabay sa mga himno: ') + snap.service.title, url: link }).catch(() => {});
+      $('#rmc', s).onclick = () => copyText(link);
+      $('#rmx', s).onclick = closeSheet;
+    });
+  };
+  // Start a private gathering from this day's line-up or one of My line-ups on this phone.
+  const newPrivateSheet = () => {
+    const opts = [];
+    if (snap && (snap.items || []).length) opts.push({ v: 'svc', label: `${T('Line-up for', 'Line-up para sa')} ${fmtDate(date)}`, n: snap.items.length });
+    for (const l of myLists()) if ((l.items || []).length) opts.push({ v: 'mine:' + l.id, label: l.name + (l.follow ? ` (${T('shared with me', 'ibinahagi sa akin')})` : ''), n: l.items.length });
+    openSheet(`<h2>🔒 ${T('Present privately', 'I-present nang pribado')}</h2>
+      <p class="muted">${T('Only the projector and phones at this gathering follow along. The church Live is not touched.', 'Ang projector at mga phone lang sa pagtitipong ito ang susunod. Hindi gagalawin ang Live ng simbahan.')}</p>
+      <label class="t1" for="pgName">${T('Name of the gathering', 'Pangalan ng pagtitipon')}</label>
+      <input type="text" id="pgName" maxlength="80" placeholder="${T('Bible study at the Santos home', 'Bible study sa bahay ng mga Santos')}" style="margin:6px 0 12px">
+      <p class="t1" style="margin:0 0 6px">${T('Which line-up?', 'Aling line-up?')}</p>
+      ${opts.length ? `<div class="checks">${opts.map((o, i) => `<label><input type="radio" name="pgSrc" value="${esc(o.v)}" ${i === 0 ? 'checked' : ''}> ${esc(o.label)} <span class="muted small">· ${o.n} ${T('items', 'item')}</span></label>`).join('')}</div>`
+        : `<p class="muted">${T('No line-up to choose yet. Pick a day above that has a line-up, or make one in My line-ups.', 'Wala pang mapipiling line-up. Pumili ng araw sa itaas na may line-up, o gumawa sa Aking line-up.')}</p>`}
+      <p class="muted small" style="margin:10px 0 0">${T('The Sunday line-up is copied, so marking hymns as sung here does not change it. You can also pick another day above first.', 'Kinokopya ang line-up ng Linggo, kaya hindi ito mababago ng pagmarka rito. Puwede ring pumili muna ng ibang araw sa itaas.')}</p>
+      <button class="btn primary wide" id="pgGo" style="margin-top:12px" ${opts.length ? '' : 'disabled'}>▶ ${T('Start presenting privately', 'Simulan ang pribadong pag-present')}</button>
+      <button class="btn wide" style="margin-top:10px" id="pgX">${T('Cancel', 'Kanselahin')}</button>`, (s) => {
+      $('#pgX', s).onclick = closeSheet;
+      $('#pgGo', s).onclick = async () => {
+        const src = ($('input[name=pgSrc]:checked', s) || {}).value; if (!src) return;
+        const name = $('#pgName', s).value.trim();
+        let args = { p_name: name || T('Private gathering', 'Pribadong pagtitipon'), p_from_service: null, p_items: null };
+        if (src === 'svc') args.p_from_service = sid;
+        else { const l = myLists().find((x) => 'mine:' + x.id === src); args.p_items = (l.items || []).map((x) => ({ hymn_id: x.hymn_id, language: x.language || null })); }
+        $('#pgGo', s).disabled = true;
+        const { data: r, error } = await sb.rpc('wh_private_create', args);
+        if (error) { $('#pgGo', s).disabled = false; return toast(/no hymns/.test(error.message) ? T('That line-up has no hymns.', 'Walang himno ang line-up na iyon.') : error.message); }
+        closeSheet(); go('#/present?p=' + encodeURIComponent(r.id));
+      };
+    });
   };
   main.innerHTML = spinner;
   await loadSettings().catch(() => {});
@@ -632,7 +744,7 @@ export async function viewScreen(main, slug) {
     const L = (snap && snap.live) || {};
     const it = snap && (snap.items || []).find((i) => i.id === L.item_id);
     let inner = '', title = '', nextHtml = '', oi = null;
-    const opts = data.screen || {};
+    const opts = snap && snap.service.private ? { ...(data.screen || {}), ...(snap.service.screen_opts || {}) } : (data.screen || {});
     if (it && !L.blank && snap.service.status !== 'ended') {
       if (it.kind === 'hymn' && it.hymn_id) {
         const h = await getHymn(it.hymn_id).catch(() => null);

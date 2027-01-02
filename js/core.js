@@ -193,7 +193,7 @@ export async function syncOffline(force = false) {
 
 /* ---------- admin changes reach every device ----------
    Each admin edit sends a 'changed' signal on wh-admin. Open screens refresh what they show. */
-export const APP_V = '19';
+export const APP_V = '20';
 let adminT = null; const adminTables = new Set();
 export async function applyAdminChange(tables) {
   const all = tables.includes('*'); const has = (...n) => all || tables.some((t) => n.includes(t));
@@ -280,7 +280,7 @@ export async function refreshMe() {
 }
 
 /* ---------- live sync ---------- */
-export const live = { snap: null, following: false, lastItem: null, seq: {}, channels: {} };
+export const live = { snap: null, following: false, lastItem: null, seq: {}, channels: {}, room: null };
 const snapListeners = new Set();
 export function onSnapshot(fn) { snapListeners.add(fn); return () => snapListeners.delete(fn); }
 export function isLiveSnap(s) { return !!(s && s.service && s.service.status !== 'ended' && s.live && s.live.is_live); }
@@ -291,17 +291,61 @@ export function acceptSnapshot(s, source) {
   if (live.seq[slug] && seq < live.seq[slug]) return; // older than what we have
   live.seq[slug] = seq;
   const sameAsLive = live.snap && live.snap.service.slug === slug;
-  if (s.service.status !== 'ended' && (isLiveSnap(s) || source === 'now' || sameAsLive)) {
+  // A phone that joined a private gathering stays with it; the church-wide Live does not take it over.
+  const roomHeld = !sameAsLive && !s.service.private && live.snap && live.snap.service.private && isLiveSnap(live.snap);
+  if (s.service.status !== 'ended' && !roomHeld && (isLiveSnap(s) || source === 'now' || sameAsLive)) {
     live.snap = s;
   } else if (live.snap && live.snap.service.slug === slug && (s.service.status === 'ended' || source === 'now')) {
     live.snap = null; live.following = false; live.lastItem = null;
   }
+  if (s.service.private && s.service.status === 'ended' && live.room === slug) { leaveRoom(); setTimeout(refreshLiveNow, 300); }
   for (const fn of snapListeners) { try { fn(s, source); } catch (e) { console.error(e); } }
+}
+/** Name of a service for headings: a private gathering's own name, otherwise its date in words. */
+export function svcName(service, lang = prefs.lang) {
+  if (!service) return '';
+  return service.private ? (service.title || (lang === 'tl' ? 'Pribadong pagtitipon' : 'Private gathering')) : fmtDate(service.service_date, lang);
+}
+
+/* ---------- private gathering (room) ----------
+   A phone that opens a private gathering's link keeps following it while the app is open,
+   the same way the church Live works, until the gathering ends or 12 hours pass. */
+const RKEY = 'mgbc.room';
+export function joinRoom(slug) {
+  if (!slug) return;
+  if (live.room && live.room !== slug) leaveRoom();
+  live.room = slug;
+  localStorage.setItem(RKEY, JSON.stringify({ slug, at: Date.now() }));
+  subscribe('wh-live-' + slug, 'room');
+}
+export function leaveRoom() {
+  const slug = live.room; if (!slug) return;
+  live.room = null; localStorage.removeItem(RKEY);
+  unsubscribe('wh-live-' + slug);
+  const old = live.snap;
+  if (old && old.service.slug === slug) {
+    live.snap = null; live.following = false; live.lastItem = null;
+    const ended = { ...old, service: { ...old.service, status: 'ended' } };
+    for (const fn of snapListeners) { try { fn(ended, 'room'); } catch (e) { console.error(e); } }
+  }
+}
+export async function resumeRoom() {
+  const r = safeJSON(localStorage.getItem(RKEY), null);
+  if (!r || !r.slug) return;
+  if (Date.now() - (r.at || 0) > 12 * 3600e3) { localStorage.removeItem(RKEY); return; }
+  live.room = r.slug; subscribe('wh-live-' + r.slug, 'room');
+  await refreshRoom();
+}
+export async function refreshRoom() {
+  if (!live.room) return;
+  const s = await getServiceSnapshot(live.room).catch(() => null);
+  if (!s || !s.service || s.service.status === 'ended') { leaveRoom(); return; }
+  acceptSnapshot(s, 'room');
 }
 export function subscribe(topic, source) {
   if (live.channels[topic]) return live.channels[topic];
   const ch = sb.channel(topic).on('broadcast', { event: 'snapshot' }, ({ payload }) => acceptSnapshot(payload, source))
-    .subscribe((status) => { if (status === 'SUBSCRIBED' && source === 'now') refreshLiveNow(); });
+    .subscribe((status) => { if (status === 'SUBSCRIBED' && source === 'now') refreshLiveNow(); if (status === 'SUBSCRIBED' && source === 'room') refreshRoom(); });
   live.channels[topic] = ch; return ch;
 }
 export function unsubscribe(topic) { const ch = live.channels[topic]; if (ch) { sb.removeChannel(ch); delete live.channels[topic]; } }
@@ -309,7 +353,7 @@ export async function refreshLiveNow() {
   const { data, error } = await sb.rpc('wh_live_now');
   if (error) return;
   if (data && data.service) acceptSnapshot(data, 'now');
-  else if (live.snap) { const s = live.snap; live.snap = null; live.following = false; live.lastItem = null; for (const fn of snapListeners) fn({ ...s, service: { ...s.service, status: 'ended' } }, 'now'); }
+  else if (live.snap && !live.snap.service.private) { const s = live.snap; live.snap = null; live.following = false; live.lastItem = null; for (const fn of snapListeners) fn({ ...s, service: { ...s.service, status: 'ended' } }, 'now'); }
 }
 export async function getServiceSnapshot(slug) {
   const { data, error } = await sb.rpc('wh_viewer_snapshot', { p_slug: slug });
