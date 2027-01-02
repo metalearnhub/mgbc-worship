@@ -1,7 +1,7 @@
 // Shared line-ups: a personal list its owner shares with family by link or QR.
 // The owner's phone keeps a secret edit key; family phones get a read-only copy that
 // updates live, and can follow along when the owner leads the singing.
-import { sb, $, esc, toast, go, prefs, myLists, saveMyLists, debounce, openSheet, closeSheet, live, isLiveSnap } from './core.js?v=22';
+import { sb, $, esc, toast, go, prefs, myLists, saveMyLists, debounce, openSheet, closeSheet, live, isLiveSnap } from './core.js?v=23';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 export const appUrl = () => location.origin + location.pathname;

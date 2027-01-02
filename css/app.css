@@ -335,3 +335,53 @@ body.screen-mode .player { display: none !important; }
 .fam-strip { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); background: var(--surface2); }
 .qrbox { display: flex; justify-content: center; }
 .qrbox svg { width: min(230px, 64vw); height: auto; background: #fff; border-radius: 14px; padding: 6px; }
+/* Presenter view on desktop (min-width 1024px, body.pv-wide set by #/present). Like a video page or a
+   slideshow presenter view: projector preview and Back / Clear / Next center-left; a right panel with the
+   settings, then the line-up, and the audio player docked at its bottom. Phones are not touched. */
+body.pv-wide { --sw: clamp(340px, 30vw, 460px); }
+body.pv-wide main { max-width: 1680px; padding: 14px 20px 20px; }
+.pv { display: grid; grid-template-columns: minmax(0, 1fr) var(--sw); grid-template-areas: "top side" "main side"; column-gap: 20px; align-items: start; }
+.pv-top { grid-area: top; min-width: 0; }
+.pv-top h1 { margin: 0 0 8px; }
+.pv-main { grid-area: main; min-width: 0; }
+.pv-main > .card:first-child, .pv-main > p.t1:first-child { margin-top: 6px; }
+.pv-side { grid-area: side; position: sticky; top: calc(var(--top) + 10px); max-height: calc(100vh - var(--top) - 20px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 4px calc(12px + var(--ph, 0px)) 0; scrollbar-width: thin; }
+.pv-side .card { margin: 0 0 12px; }
+.pv-side h2 { margin: 18px 0 8px; }
+.pv-aud p { margin: 4px 0 8px !important; }
+body.pv-wide.has-player { padding-bottom: 0; }
+body.pv-wide.has-player .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
+/* Player sits at the bottom of the right panel, the width of the panel */
+body.pv-wide .player:not(.tucked) { left: auto; right: 20px; bottom: 12px; width: calc(var(--sw) - 4px); max-width: none; margin: 0; border: 2px solid var(--gold-fill); border-radius: 16px; padding-bottom: 6px; }
+body.pv-wide .player.with-video:not(.min) { flex-direction: column; align-items: center; }
+body.pv-wide .player.with-video:not(.min) .pl-body { width: 100%; }
+body.pv-wide .player.with-video.min .pl-video { flex-basis: 120px; width: 120px; height: 120px; }
+body.pv-wide .player.with-video.min .pl-frame, body.pv-wide .player.with-video.min .pl-frame iframe, body.pv-wide .player.with-video.min .pl-frame > div { width: 120px; height: 120px; }
+/* Center-left: the projector preview like a video, controls under it */
+.pv-now { display: flex; flex-direction: column; gap: 12px; }
+.pv-stagewrap { position: relative; width: min(100%, calc((100vh - var(--top) - 250px) * 16 / 9)); min-width: min(100%, 480px); margin: 0 auto; }
+.pv-s-cap { position: absolute; left: 10px; top: 8px; z-index: 2; font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.55); color: #f7efdf; letter-spacing: .04em; }
+.pv-stage { aspect-ratio: 16 / 9; width: 100%; container-type: size; border-radius: 12px; overflow: hidden; background: #0b0805; color: #f7efdf;
+  display: flex; flex-direction: column; border: 1px solid var(--line); }
+.pv-stage.light { background: #fbf6ea; color: #24180d; }
+.pv-stage.blank { background: #000; color: #6d604c; align-items: center; justify-content: center; }
+.pv-stage.empty { align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 0 8cqw; }
+.pv-s-logo { width: 22cqh; height: 22cqh; opacity: .85; }
+.pv-s-msg { font-size: max(13px, 3cqw); font-weight: 600; opacity: .8; }
+.pv-s-title { padding: 2.5cqh 3cqw 0; color: #ddb35c; font-weight: 700; font-size: 4cqh; }
+.pv-stage.light .pv-s-title, .pv-stage.light .pv-s-text .lbl { color: #7d540b; }
+.pv-s-body { flex: 1; display: flex; align-items: center; justify-content: center; padding: 3cqh 4cqw; text-align: center; overflow: hidden; }
+.pv-s-text { font-weight: 700; line-height: 1.3; font-size: min(5.2cqw, calc(76cqh / (var(--n, 4) * 1.3))); }
+.pv-s-text .lbl { display: block; color: #ddb35c; font-size: .45em; letter-spacing: .1em; text-transform: uppercase; margin-bottom: .3em; }
+.pv-s-text .amen { color: #ddb35c; }
+.pv-stage.light .pv-s-text .amen { color: #9a6a10; }
+.pv-now .pres-ctl { position: static; margin: 0; width: min(100%, 720px); margin-inline: auto; }
+.pv-now .pres-ctl .btn { min-height: 56px; }
+.pv-next { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 10px; background: var(--surface2); border: 1px dashed var(--line); min-width: 0; }
+.pv-next .lbl { flex: 0 0 auto; font-size: .72rem; font-weight: 800; color: var(--gold-ink); text-transform: uppercase; letter-spacing: .08em; }
+.pv-next-t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.pv-next-t b { color: var(--text); }
+.pv-title .t1 { font-size: 1.2rem; }
+.pv-now .pres-blocks { margin-top: 0 !important; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: start; }
+.pv-now .pres-blocks .pb-prev { grid-column: 1 / -1; }

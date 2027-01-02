@@ -4,9 +4,9 @@ import {
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline, hasRole, svcName, joinRoom, leaveRoom,
-} from './core.js?v=22';
-import { listenButton, openPlayer, playingId } from './player.js?v=22';
-import { isFamily, isShared, leadingNow, openShareSheet, pushSoon, lead, setFollowing, copyFamily, removeFamily, refreshFamily, stopSharing } from './family.js?v=22';
+} from './core.js?v=23';
+import { listenButton, openPlayer, playingId } from './player.js?v=23';
+import { isFamily, isShared, leadingNow, openShareSheet, pushSoon, lead, setFollowing, copyFamily, removeFamily, refreshFamily, stopSharing } from './family.js?v=23';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';

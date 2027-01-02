@@ -4,8 +4,8 @@ import {
   mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, forgetHymn, hymnBlocks, pickLang, cleanLine, blockLabel, needsAmen,
   auth, hasRole, refreshMe, subscribe, unsubscribe, onSnapshot, getServiceSnapshot, groupItems, statusChip, sectionLabel,
   loadBasics, isLiveSnap, loadSettings, watchSettings, saveSetting, fmtShortDate, myLists, openSheet, closeSheet,
-} from './core.js?v=22';
-import { openPlayer, closePlayer, playingId, sourcesOf } from './player.js?v=22';
+} from './core.js?v=23';
+import { openPlayer, closePlayer, playingId, sourcesOf } from './player.js?v=23';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -593,7 +593,7 @@ export async function viewPresent(main, q) {
       const ended = snap && snap.service.status === 'ended';
       return `<div class="row wrap"><a class="btn sm" href="#/present">‹ ${T('Sunday presenter', 'Presenter ng Linggo')}</a></div>
         <div class="row wrap" style="margin-top:8px"><h1 class="grow">🔒 ${esc(snap ? snap.service.title : T('Private gathering', 'Pribadong pagtitipon'))}</h1></div>
-        <p class="muted small" style="margin:0 0 8px">${T('Private: only this gathering’s projector and the phones that opened its link follow what you show. The church Live on everyone’s phone is not touched.', 'Pribado: ang projector at mga phone lang na nagbukas ng link ng pagtitipong ito ang susunod. Hindi gagalawin ang Live ng simbahan.')}</p>
+        <p class="muted small" style="margin:0 0 8px">${T('Private: only this gathering’s projector and the phones that opened its link follow what you show. The church Live on everyone’s phone is not touched.', 'Pribado: ang projector at mga phone lang na nagbukas ng link ng pagtitipong ito ang susunod. Hindi gagalawin ang Live ng simbahan.')}</p><!--set-->
         ${snap ? projCard() : ''}
         ${snap && !ended ? srcCard() : ''}
         ${snap && !ended ? `<div class="card"><div class="row wrap"><b class="grow">📱 ${T('Phones in the room', 'Mga phone sa pagtitipon')}</b><button class="btn sm primary" id="roomQr">${T('Show QR code', 'Ipakita ang QR code')}</button></div>
@@ -603,20 +603,77 @@ export async function viewPresent(main, q) {
     return `<div class="row wrap"><h1 class="grow">${T('Present', 'Mag-present')}</h1></div>
       <div class="row wrap" style="gap:8px">${days.map((d) => `<button class="btn sm" data-d="${d}" ${d === date ? 'style="border:2px solid var(--gold-fill)"' : ''}>${esc(d === manilaToday() ? T('Today', 'Ngayon') : fmtDate(d).replace(/, \d{4}$/, ''))}</button>`).join('')}
       <label class="btn sm datepick">📅 ${T('Other date', 'Ibang petsa')}<input type="date" id="pd" value="${date}" aria-label="${T('Other date', 'Ibang petsa')}"></label></div>
+<!--set-->
       <div class="card" id="privCard"><div class="row wrap"><b class="grow">🔒 ${T('Private gathering', 'Pribadong pagtitipon')}</b><button class="btn sm" id="privNew">${T('Present privately', 'I-present nang pribado')}</button></div>
         <p class="muted small" style="margin:6px 0 0">${T('Project a line-up at one place only, like a Bible study, a youth meeting or a home visit. The church Live on everyone’s phone is not touched.', 'I-project ang line-up sa isang lugar lang, gaya ng Bible study, youth meeting o pagdalaw sa bahay. Hindi gagalawin ang Live ng simbahan.')}</p>
         ${privList.length ? `<div style="margin-top:8px">${privList.map((p) => `<div class="item"><div class="grow"><div class="t1">${esc(p.title)}</div><div class="muted small">${T('Started', 'Sinimulan')} ${esc(fmtShortDate(p.created_at))} · ${esc(fmtTime(p.created_at))}</div></div><a class="btn sm primary" href="#/present?p=${encodeURIComponent(p.id)}">${T('Open', 'Buksan')}</a></div>`).join('')}</div>` : ''}</div>
-      ${projCard()}
+      ${projCard()}<!--date-->
       <p class="t1" style="margin:10px 0 4px">${esc(fmtDate(date))}</p>`;
+  };
+
+  // The verse buttons with their 👁 preview, shared by the phone page and the desktop presenter view.
+  const versesHtml = (L, lang, blocks) => `<div class="pres-blocks" style="margin-top:10px">${blocks.map((b, i) => {
+          const open = preview && preview.item === L.item_id && preview.oi === i;
+          return `<div class="pb-row"><button data-oi="${i}" class="${!L.blank && L.order_index === i ? 'cur' : ''}"><span class="lbl">${esc(blockLabel(b, pickLang(hymn, lang)))}</span>${esc(cleanLine(b.lines[0] || ''))}${b.lines.length > 1 ? ' …' : ''}${i === blocks.length - 1 && needsAmen(blocks) ? ' <span style="color:var(--gold-ink);font-weight:700">Amen</span>' : ''}</button><button class="pb-eye${open ? ' on' : ''}" data-pv="${i}" aria-expanded="${open}" aria-label="${T('Read this verse here only', 'Basahin dito lang')}">👁</button></div>
+            ${open ? `<div class="pb-prev"><span class="lbl">${T('Preview, not on the projector', 'Silip lang, wala sa projector')}</span>${b.lines.map((l) => esc(cleanLine(l))).join('<br>')}${i === blocks.length - 1 && needsAmen(blocks) ? '<br><b class="amen">Amen</b>' : ''}</div>` : ''}`;
+        }).join('') || `<p class="muted">${T('No words for this item.', 'Walang titik ang item na ito.')}</p>`}</div>`;
+  const isWide = () => matchMedia('(min-width: 1024px)').matches;
+  // Desktop presenter view, center-left: the projector as it looks now, Back / Clear / Next under it,
+  // what comes next, then the hymn title (like a video's title) and its verses.
+  const wideNow = ({ it, L, lang, blocks, isLive, allItems }) => {
+    const o = screenOpts(), light = (o.theme || 'dark') === 'light';
+    const pl = hymn ? pickLang(hymn, lang) : lang;
+    const oi = L.order_index || 0, cb = it && !L.blank && blocks[oi];
+    const amen = cb && oi === blocks.length - 1 && needsAmen(blocks);
+    const title = it ? (it.kind === 'hymn' ? hymnTitle(it, lang) : (it.scripture_ref || it.title)) : '';
+    let stage;
+    if (!it) stage = `<div class="pv-stage${light ? ' light' : ''} empty"><img src="img/logo.png" alt="" class="pv-s-logo"><span class="pv-s-msg">${T('Nothing on the projector yet. Tap Show on a hymn in the line-up.', 'Wala pang nasa projector. Pindutin ang Ipakita sa isang himno sa line-up.')}</span></div>`;
+    else if (L.blank) stage = `<div class="pv-stage blank"><span class="pv-s-msg">${T('Screen cleared', 'Blangko ang screen')}</span></div>`;
+    else {
+      const lines = cb ? cb.lines.map((l) => esc(cleanLine(l))) : [esc(title)];
+      const n = lines.length + (amen ? 1 : 0) + (cb && o.labels ? 0.6 : 0);
+      stage = `<div class="pv-stage${light ? ' light' : ''}" style="--n:${Math.max(n, 3)}">
+        ${o.title && cb ? `<div class="pv-s-title">${esc(title)}</div>` : ''}
+        <div class="pv-s-body"><div class="pv-s-text">${cb && o.labels ? `<span class="lbl">${esc(blockLabel(cb, pl))}</span>` : ''}${lines.join('<br>')}${amen ? '<br><b class="amen">Amen</b>' : ''}</div></div></div>`;
+    }
+    // Up next, like the next slide in a presenter view.
+    let nextTxt = '';
+    if (it) {
+      if (oi < blocks.length - 1) { const nb = blocks[oi + 1]; nextTxt = `<b>${esc(blockLabel(nb, pl))}</b> · ${esc(cleanLine(nb.lines[0] || ''))}`; }
+      else { const idx = allItems.findIndex((x) => x.id === L.item_id); const n = allItems[idx + 1]; nextTxt = n ? `<b>${T('Next hymn', 'Susunod na himno')}</b> · ${esc(n.kind === 'hymn' ? hymnTitle(n, n.language) : (n.scripture_ref || n.title))}` : T('End of the line-up', 'Dulo na ng line-up'); }
+    }
+    return `<div class="card pv-now" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
+      <div class="pv-stagewrap"><span class="pv-s-cap">🖥 ${T('On the projector', 'Nasa projector')}</span>${stage}</div>
+      ${it ? `<div class="pres-ctl"><button class="btn" id="prev">‹ ${T('Back', 'Balik')}</button><button class="btn" id="blank">${L.blank ? T('Show', 'Ipakita') : T('Clear', 'Blangko')}</button><button class="btn primary" id="next">${T('Next', 'Susunod')} ›</button></div>
+      <div class="pv-next"><span class="lbl">${T('Up next', 'Susunod')}</span><span class="pv-next-t">${nextTxt}</span></div>
+      <div class="row wrap pv-title"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
+        <div class="t1">${esc(title)}</div></div>
+        ${it.hymn_id ? audBtn(it.hymn_id, true) : ''}
+        ${hymn && (hymn.languages || []).length > 1 ? `<div class="seg">${hymn.languages.map((l) => `<button data-pl="${l}" aria-pressed="${l === pl}">${l.toUpperCase()}</button>`).join('')}</div>` : ''}</div>
+      ${versesHtml(L, lang, blocks)}` : ''}
+    </div>`;
   };
 
   const draw = () => {
     const head = headHtml();
+    // Desktop: a presenter view. Center-left is the projector preview and Back / Clear / Next, like a video;
+    // the right panel holds the settings, then the line-up, with the audio player docked at its bottom.
+    // Phones keep the one-column page exactly as before.
+    const wide = isWide();
+    document.body.classList.toggle('pv-wide', wide);
+    const sideEl = $('.pv-side', main), sideTop = sideEl ? sideEl.scrollTop : 0;
+    const layout = (mainHtml, listHtml = '', audHtml = '') => {
+      if (!wide) return head + mainHtml + audHtml + listHtml;
+      const [top, rest = ''] = head.split('<!--set-->'); const [set, dateLbl = ''] = rest.split('<!--date-->');
+      return `<div class="pv"><div class="pv-top">${top}</div><div class="pv-main">${dateLbl}${mainHtml}</div>
+        <aside class="pv-side" aria-label="${T('Settings and line-up', 'Mga setting at line-up')}"><div class="pv-set">${set}</div><div class="pv-list">${listHtml}</div><div class="pv-aud">${audHtml}</div></aside></div>`;
+    };
+    const keepSide = () => { const e = $('.pv-side', main); if (e && sideTop) e.scrollTop = sideTop; };
     if (!snap) {
-      main.innerHTML = head + (pid
+      main.innerHTML = layout(pid
         ? `<div class="card"><p>${T('This private gathering was not found. It may have been deleted.', 'Hindi nahanap ang pribadong pagtitipong ito. Baka nabura na.')}</p><a class="btn" href="#/present">${T('Back', 'Bumalik')}</a></div>`
         : `<div class="card"><p>${T('No line-up has been sent for this day yet.', 'Wala pang naipadalang line-up para sa araw na ito.')}</p><a class="btn" href="#/leader?d=${date}">${T('Pick a line-up', 'Pumili ng line-up')}</a></div>`);
-      bindHead(); return;
+      bindHead(); keepSide(); return;
     }
     const st = snap.service.status, L = snap.live || {};
     const isLive = isLiveSnap(snap);
@@ -635,11 +692,12 @@ export async function viewPresent(main, q) {
           ${st === 'live' && testRun ? `<span class="badge gold">${T('Test run', 'Pagsubok')}</span><button class="btn danger" id="testEnd">■ ${T('End test', 'Tapusin ang pagsubok')}</button>` : ''}
           ${st === 'live' && !testRun ? `<button class="btn danger" id="end">■ ${T('End service', 'Tapusin')}</button>` : ''}
           ${st === 'ended' ? `<button class="btn" id="reopen">${T('Reopen', 'Buksan muli')}</button>` : ''}`;
-    main.innerHTML = head + `
+    const stateHtml = `
       <div class="card"><div class="row wrap">${stateLine}</div>
         <div class="row wrap" style="margin-top:10px">${controls}</div>
 </div>
-      ${it ? `<div class="card" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
+`;
+    const nowHtml = `      ${it ? `<div class="card" style="border:2px solid ${isLive ? 'var(--live)' : 'var(--line)'}">
         <div class="row wrap"><div class="grow"><div class="muted small">${T('Showing now', 'Ipinapakita ngayon')}${L.blank ? ' · ' + T('screen cleared', 'blangko ang screen') : ''}</div>
           <div class="t1" style="font-size:1.15rem">${esc(it.kind === 'hymn' ? hymnTitle(it, lang) : (it.scripture_ref || it.title))}</div></div>
           ${it.hymn_id ? audBtn(it.hymn_id, true) : ''}
@@ -649,15 +707,11 @@ export async function viewPresent(main, q) {
           const cb = !L.blank && blocks[L.order_index || 0];
           return cb ? `<div class="pres-now"><span class="lbl">${T('On screen now', 'Nasa screen ngayon')} · ${esc(blockLabel(cb, pickLang(hymn, lang)))}</span>${cb.lines.map((l) => esc(cleanLine(l))).join('<br>')}${(L.order_index || 0) === blocks.length - 1 && needsAmen(blocks) ? '<br><b class="amen">Amen</b>' : ''}</div>` : '';
         })()}
-        <div class="pres-blocks" style="margin-top:10px">${blocks.map((b, i) => {
-          const open = preview && preview.item === L.item_id && preview.oi === i;
-          return `<div class="pb-row"><button data-oi="${i}" class="${!L.blank && L.order_index === i ? 'cur' : ''}"><span class="lbl">${esc(blockLabel(b, pickLang(hymn, lang)))}</span>${esc(cleanLine(b.lines[0] || ''))}${b.lines.length > 1 ? ' …' : ''}${i === blocks.length - 1 && needsAmen(blocks) ? ' <span style="color:var(--gold-ink);font-weight:700">Amen</span>' : ''}</button><button class="pb-eye${open ? ' on' : ''}" data-pv="${i}" aria-expanded="${open}" aria-label="${T('Read this verse here only', 'Basahin dito lang')}">👁</button></div>
-            ${open ? `<div class="pb-prev"><span class="lbl">${T('Preview, not on the projector', 'Silip lang, wala sa projector')}</span>${b.lines.map((l) => esc(cleanLine(l))).join('<br>')}${i === blocks.length - 1 && needsAmen(blocks) ? '<br><b class="amen">Amen</b>' : ''}</div>` : ''}`;
-        }).join('') || `<p class="muted">${T('No words for this item.', 'Walang titik ang item na ito.')}</p>`}</div>
+        ${versesHtml(L, lang, blocks)}
         <div class="pres-ctl"><button class="btn" id="prev">‹ ${T('Back', 'Balik')}</button><button class="btn" id="blank">${L.blank ? T('Show', 'Ipakita') : T('Clear', 'Blangko')}</button><button class="btn primary" id="next">${T('Next', 'Susunod')} ›</button></div>
-      </div>` : ''}
-      ${Object.keys(audio).length ? `<p class="muted small" style="margin:10px 0 0">🎹 ${T('Audio plays on this computer only, through its speakers. It never shows on the projector or plays on phones. It starts with no sound, so turn it up when ready.', 'Dito lang sa computer na ito tutugtog ang audio, sa speakers nito. Hindi ito lalabas sa projector o tutugtog sa mga phone. Walang tunog sa simula, kaya lakasan kapag handa na.')}</p>` : ''}
-      <h2>${T('Line-up', 'Line-up')}</h2>
+      </div>` : ''}`;
+    const audHtml = `      ${Object.keys(audio).length ? `<p class="muted small" style="margin:10px 0 0">🎹 ${T('Audio plays on this computer only, through its speakers. It never shows on the projector or plays on phones. It starts with no sound, so turn it up when ready.', 'Dito lang sa computer na ito tutugtog ang audio, sa speakers nito. Hindi ito lalabas sa projector o tutugtog sa mga phone. Walang tunog sa simula, kaya lakasan kapag handa na.')}</p>` : ''}`;
+    const listHtml = `<h2>${T('Line-up', 'Line-up')}</h2>
       ${groupItems(snap).map((g) => `<div class="sec-h"><b>${esc(sectionLabel(g.key, g.label))}</b><span>${esc(fmtTime(g.starts_at))}${g.leader_name ? ' · ' + esc(g.leader_name) : ''}</span></div>
         <div class="card" style="padding:4px">${g.items.map((i) => `<div class="item">
           ${numBox(i.numbers, i.language)}<div class="grow"><div class="t1">${esc(i.kind === 'hymn' ? hymnTitle(i, i.language) : (i.scripture_ref || i.title))}</div>${statusChip(i.status)}</div>
@@ -665,8 +719,10 @@ export async function viewPresent(main, q) {
           <button class="btn sm ${i.id === L.item_id ? 'primary' : ''}" data-open="${i.id}" data-l="${i.language || ''}">${i.id === L.item_id ? T('Showing', 'Ipinapakita') : T('Show', 'Ipakita')}</button>
           ${i.status !== 'done' ? `<button class="mini" data-done="${i.id}" title="${T('Mark as sung', 'Markahang naawit')}" aria-label="${T('Mark as sung', 'Markahang naawit')}">✓</button>` : ''}
         </div>`).join('')}</div>`).join('') || `<p class="muted">${T('No hymns in this line-up.', 'Walang himno sa line-up na ito.')}</p>`}`;
-    bindHead();
     const allItems = groupItems(snap).flatMap((g) => g.items);
+    main.innerHTML = layout(stateHtml + (wide ? wideNow({ it, L, lang, blocks, isLive, allItems }) : nowHtml), listHtml, audHtml);
+    keepSide();
+    bindHead();
     $$('[data-open]').forEach((b) => b.onclick = () => present(b.dataset.open, 0, b.dataset.l || null));
     $$('[data-done]').forEach((b) => b.onclick = async () => {
       const { error } = await sb.from('wh_service_items').update({ status: 'done' }).eq('id', b.dataset.done);
@@ -812,7 +868,9 @@ export async function viewPresent(main, q) {
   });
   const onAuth = () => { if (snap) loadAudio().then(draw); };
   document.addEventListener('player', onPlayer); document.addEventListener('auth', onAuth);
-  return () => { off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); document.removeEventListener('player', onPlayer); document.removeEventListener('auth', onAuth); document.removeEventListener('admin-changed', onAdmin); window.removeEventListener('storage', onStore); document.removeEventListener('visibilitychange', onVis); };
+  // Turning a laptop window narrow or wide switches between the phone page and the presenter view.
+  const mq = matchMedia('(min-width: 1024px)'); const onMq = () => draw(); mq.addEventListener('change', onMq);
+  return () => { mq.removeEventListener('change', onMq); document.body.classList.remove('pv-wide'); off(); if (topic) unsubscribe(topic); document.removeEventListener('keydown', key); document.removeEventListener('player', onPlayer); document.removeEventListener('auth', onAuth); document.removeEventListener('admin-changed', onAdmin); window.removeEventListener('storage', onStore); document.removeEventListener('visibilitychange', onVis); };
 }
 
 /* ================= PROJECTOR SCREEN =================
