@@ -340,7 +340,7 @@ body.screen-mode .player { display: none !important; }
    settings, then the line-up, and the audio player docked at its bottom. Phones are not touched. */
 body.pv-wide { --sw: clamp(340px, 30vw, 460px); }
 body.pv-wide main { max-width: 1680px; padding: 14px 20px 20px; }
-.pv { display: grid; grid-template-columns: minmax(0, 1fr) var(--sw); grid-template-areas: "top side" "main side"; column-gap: 20px; align-items: start; }
+.pv { display: grid; grid-template-columns: minmax(0, 1fr) var(--sw); grid-template-areas: "top side" "main side"; grid-template-rows: auto 1fr; column-gap: 20px; align-items: start; }
 .pv-top { grid-area: top; min-width: 0; }
 .pv-top h1 { margin: 0 0 8px; }
 .pv-main { grid-area: main; min-width: 0; }
@@ -360,8 +360,8 @@ body.pv-wide .player.with-video.min .pl-video { flex-basis: 120px; width: 120px;
 body.pv-wide .player.with-video.min .pl-frame, body.pv-wide .player.with-video.min .pl-frame iframe, body.pv-wide .player.with-video.min .pl-frame > div { width: 120px; height: 120px; }
 /* Center-left: the projector preview like a video, controls under it */
 .pv-now { display: flex; flex-direction: column; gap: 12px; }
-.pv-stagewrap { position: relative; width: min(100%, calc((100vh - var(--top) - 250px) * 16 / 9)); min-width: min(100%, 480px); margin: 0 auto; }
-.pv-s-cap { position: absolute; left: 10px; top: 8px; z-index: 2; font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.55); color: #f7efdf; letter-spacing: .04em; }
+.pv-stagewrap { width: min(100%, calc((100vh - var(--top) - 270px) * 16 / 9)); min-width: min(100%, 480px); margin: 0 auto; }
+.pv-s-cap { display: block; margin: 0 0 6px; font-size: .72rem; font-weight: 800; color: var(--gold-ink); text-transform: uppercase; letter-spacing: .08em; }
 .pv-stage { aspect-ratio: 16 / 9; width: 100%; container-type: size; border-radius: 12px; overflow: hidden; background: #0b0805; color: #f7efdf;
   display: flex; flex-direction: column; border: 1px solid var(--line); }
 .pv-stage.light { background: #fbf6ea; color: #24180d; }
@@ -372,7 +372,7 @@ body.pv-wide .player.with-video.min .pl-frame, body.pv-wide .player.with-video.m
 .pv-s-title { padding: 2.5cqh 3cqw 0; color: #ddb35c; font-weight: 700; font-size: 4cqh; }
 .pv-stage.light .pv-s-title, .pv-stage.light .pv-s-text .lbl { color: #7d540b; }
 .pv-s-body { flex: 1; display: flex; align-items: center; justify-content: center; padding: 3cqh 4cqw; text-align: center; overflow: hidden; }
-.pv-s-text { font-weight: 700; line-height: 1.3; font-size: min(5.2cqw, calc(76cqh / (var(--n, 4) * 1.3))); }
+.pv-s-text { font-weight: 700; line-height: 1.3; font-size: min(5cqw, calc(72cqh / (var(--n, 4) * 1.3)), calc(160cqw / var(--c, 30))); }
 .pv-s-text .lbl { display: block; color: #ddb35c; font-size: .45em; letter-spacing: .1em; text-transform: uppercase; margin-bottom: .3em; }
 .pv-s-text .amen { color: #ddb35c; }
 .pv-stage.light .pv-s-text .amen { color: #9a6a10; }

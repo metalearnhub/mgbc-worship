@@ -631,8 +631,9 @@ export async function viewPresent(main, q) {
     else if (L.blank) stage = `<div class="pv-stage blank"><span class="pv-s-msg">${T('Screen cleared', 'Blangko ang screen')}</span></div>`;
     else {
       const lines = cb ? cb.lines.map((l) => esc(cleanLine(l))) : [esc(title)];
-      const n = lines.length + (amen ? 1 : 0) + (cb && o.labels ? 0.6 : 0);
-      stage = `<div class="pv-stage${light ? ' light' : ''}" style="--n:${Math.max(n, 3)}">
+      const n = lines.length + (amen ? 1 : 0) + (cb && o.labels ? 0.6 : 0) + (o.title && cb ? 0.8 : 0);
+      const c = Math.max(18, ...(cb ? cb.lines.map((l) => cleanLine(l).length) : [title.length]));
+      stage = `<div class="pv-stage${light ? ' light' : ''}" style="--n:${Math.max(n, 3)};--c:${c}">
         ${o.title && cb ? `<div class="pv-s-title">${esc(title)}</div>` : ''}
         <div class="pv-s-body"><div class="pv-s-text">${cb && o.labels ? `<span class="lbl">${esc(blockLabel(cb, pl))}</span>` : ''}${lines.join('<br>')}${amen ? '<br><b class="amen">Amen</b>' : ''}</div></div></div>`;
     }
