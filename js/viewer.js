@@ -4,8 +4,9 @@ import {
   SCALE_MIN, SCALE_MAX, data, bookShort, bookName, mainNum, numBadges, numBox, hymnTitle, searchHymns, getHymn, hymnBlocks,
   pickLang, cleanLine, blockLabel, needsAmen, tagalogCredit, live, isLiveSnap, subscribe, unsubscribe, onSnapshot, getServiceSnapshot,
   groupItems, statusChip, sectionLabel, myLists, saveMyLists, openSheet, closeSheet, offline, syncOffline, hasRole,
-} from './core.js?v=18';
-import { listenButton, openPlayer, playingId } from './player.js?v=18';
+} from './core.js?v=19';
+import { listenButton, openPlayer, playingId } from './player.js?v=19';
+import { isFamily, isShared, leadingNow, openShareSheet, pushSoon, lead, setFollowing, copyFamily, removeFamily, refreshFamily, stopSharing } from './family.js?v=19';
 
 const T = (en, tl) => (prefs.lang === 'tl' ? tl : en);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
@@ -188,8 +189,18 @@ export async function viewHymn(main, id, q) {
   if (!h) { main.innerHTML = `<p class="err">${T('Hymn not found.', 'Hindi nahanap ang himno.')}</p><a class="btn" href="#/">${T('Back', 'Bumalik')}</a>`; return; }
   let lang = pickLang(h, q.get('lang'));
   const ctx = await contextNav(q, id);
+  const ml = q.get('mine') ? myLists().find((x) => x.id === q.get('mine')) : null;
+  // Owner leading "sing together": family phones open this hymn too.
+  if (ml && isShared(ml) && ml.share.lead && q.get('i') != null) lead(ml.id, true, +q.get('i'));
+  const strip = () => {
+    if (ml && isShared(ml) && ml.share.lead) return `<div class="fam-strip"><span class="fam-tag">👪 ${T('Singing together', 'Sabay na umaawit')}</span><span class="grow muted small">${T('Family phones open this hymn too', 'Bubukas din ito sa phone ng pamilya')}</span></div>`;
+    const f = ml && isFamily(ml) ? myLists().find((x) => x.id === ml.id) : null;
+    if (f && f.follow.on && leadingNow(f.follow.state) && !f.gone) return `<div class="fam-strip"><span class="fam-tag">👪 ${T('Singing together', 'Sabay na umaawit')}</span><span class="grow muted small">${T('Following the list owner', 'Sumasabay sa may-ari')}</span><button class="btn sm" id="famStop">${T('Stop following', 'Huwag sumabay')}</button></div>`;
+    return '';
+  };
   const draw = () => {
-    main.innerHTML = renderHymnHTML(h, lang) + (ctx ? ctx.html : '');
+    main.innerHTML = strip() + renderHymnHTML(h, lang) + (ctx ? ctx.html : '');
+    const fs = $('#famStop', main); if (fs) fs.onclick = () => { setFollowing(ml.id, false); draw(); toast(T('You stopped following. You can turn it back on in the list.', 'Hindi ka na sumasabay. Puwede itong buksan muli sa listahan.')); };
     $$('[data-lang]', main).forEach((b) => b.onclick = () => { lang = b.dataset.lang; draw(); });
     $('#addMine', main).onclick = () => addToMine({ hymn_id: h.id, title_en: h.title_en, title_tl: h.title_tl, numbers: h.numbers, language: lang });
     wireListen(main, h);
@@ -330,14 +341,14 @@ export async function viewPast(main) {
 /* ---------- MY LINE-UPS ---------- */
 function newId() { return Math.random().toString(36).slice(2, 10); }
 export function addToMine(entry) {
-  const lists = myLists();
+  const lists = myLists().filter((l) => !isFamily(l));
   openSheet(`<h2>${T('Add to my line-up', 'Idagdag sa aking line-up')}</h2>
-    <p class="muted small">${T('Saved on this phone only.', 'Naka-save sa phone na ito lamang.')}</p>
+    <p class="muted small">${T('Saved on this phone. A list you shared with family changes on their phones too.', 'Naka-save sa phone na ito. Ang listahang ibinahagi sa pamilya ay magbabago rin sa kanilang phone.')}</p>
     <div class="list">${lists.map((l) => `<button class="item" data-id="${esc(l.id)}"><span class="num">${l.items.length}</span><div class="grow t1">${esc(l.name)}</div></button>`).join('')}</div>
     <label class="f" for="nl">${T('New line-up', 'Bagong line-up')}</label>
     <div class="row"><input id="nl" type="text" placeholder="${T('e.g. Family devotion', 'hal. Debosyon ng pamilya')}"><button class="btn primary" id="mk">${T('Add', 'Idagdag')}</button></div>
     <button class="btn wide" style="margin-top:14px" id="cx">${T('Cancel', 'Kanselahin')}</button>`, (s) => {
-    const put = (id) => { const L = myLists(); const l = L.find((x) => x.id === id); l.items.push(entry); saveMyLists(L); closeSheet(); toast(T('Added to ', 'Naidagdag sa ') + l.name); };
+    const put = (id) => { const L = myLists(); const l = L.find((x) => x.id === id); l.items.push(entry); saveMyLists(L); pushSoon(); closeSheet(); toast(T('Added to ', 'Naidagdag sa ') + l.name); };
     $$('[data-id]', s).forEach((b) => b.onclick = () => put(b.dataset.id));
     $('#mk', s).onclick = () => { const name = $('#nl', s).value.trim() || T('My line-up', 'Aking line-up'); const L = myLists(); const id = newId(); L.push({ id, name, items: [] }); saveMyLists(L); put(id); };
     $('#cx', s).onclick = closeSheet;
@@ -346,32 +357,79 @@ export function addToMine(entry) {
 export function viewMine(main, id) {
   const lists = myLists();
   if (!id) {
+    const row = (l) => `<a class="item" href="#/mine/${esc(l.id)}"><span class="num">${l.items.length}</span><div class="grow"><div class="t1">${esc(l.name)}</div>${isFamily(l) ? `<div class="t2">👪 ${T('Shared with you', 'Ibinahagi sa iyo')}${leadingNow(l.follow.state) && !l.gone ? ' · ' + T('singing now', 'umaawit ngayon') : ''}</div>` : isShared(l) ? `<div class="t2">👪 ${T('Shared with family', 'Ibinahagi sa pamilya')}</div>` : ''}</div></a>`;
+    const own = lists.filter((l) => !isFamily(l)), fam = lists.filter(isFamily);
     main.innerHTML = `<h1>${T('My line-ups', 'Aking line-up')}</h1>
-      <p class="muted">${T('Make your own list of hymns for home or practice. It stays on this phone.', 'Gumawa ng sariling listahan ng himno para sa bahay o ensayo. Nasa phone na ito lamang.')}</p>
-      <div class="list card" style="padding:4px">${lists.map((l) => `<a class="item" href="#/mine/${esc(l.id)}"><span class="num">${l.items.length}</span><div class="grow t1">${esc(l.name)}</div></a>`).join('') || `<p class="muted" style="padding:10px">${T('No line-ups yet.', 'Wala pang line-up.')}</p>`}</div>
+      <p class="muted">${T('Make your own list of hymns for home or practice. It stays on this phone unless you share it with family.', 'Gumawa ng sariling listahan ng himno para sa bahay o ensayo. Nasa phone na ito lamang, maliban kung ibabahagi mo sa pamilya.')}</p>
+      <div class="list card" style="padding:4px">${own.map(row).join('') || `<p class="muted" style="padding:10px">${T('No line-ups yet.', 'Wala pang line-up.')}</p>`}</div>
       <label class="f" for="nl">${T('New line-up', 'Bagong line-up')}</label>
-      <div class="row"><input id="nl" type="text" placeholder="${T('e.g. Family devotion', 'hal. Debosyon ng pamilya')}"><button class="btn primary" id="mk">${T('Make', 'Gumawa')}</button></div>`;
+      <div class="row"><input id="nl" type="text" placeholder="${T('e.g. Family devotion', 'hal. Debosyon ng pamilya')}"><button class="btn primary" id="mk">${T('Make', 'Gumawa')}</button></div>
+      ${fam.length ? `<h2>${T('Shared with me', 'Ibinahagi sa akin')}</h2><div class="list card" style="padding:4px">${fam.map(row).join('')}</div>` : ''}`;
     $('#mk').onclick = () => { const L = myLists(); const nid = newId(); L.push({ id: nid, name: $('#nl').value.trim() || T('My line-up', 'Aking line-up'), items: [] }); saveMyLists(L); go('#/mine/' + nid); };
-    return;
+    const onFam = () => viewMine(main); document.addEventListener('family', onFam);
+    return () => document.removeEventListener('family', onFam);
   }
-  const l = lists.find((x) => x.id === id);
+  let l = lists.find((x) => x.id === id);
   if (!l) { go('#/mine'); return; }
-  const save = () => { const L = myLists(); const i = L.findIndex((x) => x.id === id); L[i] = l; saveMyLists(L); };
-  const draw = () => {
-    main.innerHTML = `<div class="row"><h1 class="grow">${esc(l.name)}</h1><button class="btn sm" id="rn">${T('Rename', 'Palitan ang pangalan')}</button></div>
-      <div class="card" style="padding:6px 10px">${l.items.map((it, n) => `
+  const hymnRow = (it, n, tools) => `
         <div class="pick"><a class="row grow" style="text-decoration:none;color:inherit" href="#/h/${encodeURIComponent(it.hymn_id)}?lang=${it.language || 'en'}&mine=${esc(l.id)}&i=${n}">
-          ${numBox(it.numbers, it.language)}<span class="t1 grow">${esc(hymnTitle(it, it.language))}</span></a>
-          <button class="mini" data-up="${n}" aria-label="${T('Move up', 'Iakyat')}">↑</button><button class="mini" data-dn="${n}" aria-label="${T('Move down', 'Ibaba')}">↓</button><button class="mini" data-rm="${n}" aria-label="${T('Remove', 'Alisin')}">✕</button>
-        </div>`).join('') || `<p class="muted">${T('Empty. Open any hymn and tap “＋ My line-up”.', 'Wala pang laman. Magbukas ng himno at pindutin ang “＋ Aking line-up”.')}</p>`}</div>
+          ${numBox(it.numbers, it.language)}<span class="t1 grow">${esc(hymnTitle(it, it.language))}</span></a>${tools}</div>`;
+
+  /* --- a list someone shared with this phone: read-only, follows along --- */
+  if (isFamily(l)) {
+    const drawF = () => {
+      l = myLists().find((x) => x.id === id); if (!l) { go('#/mine'); return; }
+      const f = l.follow, now = leadingNow(f.state) && !l.gone;
+      const cur = now && f.state.i != null ? l.items[f.state.i] : null;
+      main.innerHTML = `<h1>${esc(l.name)}</h1>
+        <p class="muted small">👪 ${l.gone ? T('The owner stopped sharing this list. Your copy stays here but no longer changes.', 'Itinigil na ng may-ari ang pagbabahagi. Nandito pa rin ang kopya mo pero hindi na magbabago.') : T('Shared with you. It changes here when the owner changes it.', 'Ibinahagi sa iyo. Nagbabago ito rito kapag binago ng may-ari.')}</p>
+        ${l.gone ? '' : `<div class="card">
+          ${now ? `<div class="row" style="gap:10px"><span class="fam-tag">👪 ${T('Singing together now', 'Sabay na umaawit ngayon')}</span></div>
+            ${cur ? `<p style="margin:6px 0">${T('Now', 'Ngayon')}: <b>${esc(hymnTitle(cur, cur.language))}</b></p><a class="btn primary wide" href="#/h/${encodeURIComponent(cur.hymn_id)}?lang=${cur.language || 'en'}&mine=${esc(l.id)}&i=${f.state.i}">${T('Open this hymn', 'Buksan ang himno')}</a>` : `<p class="muted" style="margin:6px 0">${T('The first hymn opens here when the owner opens it.', 'Bubukas dito ang unang himno kapag binuksan ng may-ari.')}</p>`}` : ''}
+          <label class="toggle" style="${now ? '' : 'border-top:0;padding-top:0'}"><span><b>${T('Follow along', 'Sumabay')}</b><br><span class="muted small">${T('When the owner leads the singing, the hymn they open opens on this phone too.', 'Kapag nangunguna sa pag-awit ang may-ari, bubukas din dito ang himnong binuksan nila.')}</span></span><input type="checkbox" id="fo" ${f.on ? 'checked' : ''}></label></div>`}
+        <div class="card" style="padding:6px 10px">${l.items.map((it, n) => hymnRow(it, n, cur && n === f.state.i ? `<span class="chip now">${T('Now', 'Ngayon')}</span>` : '')).join('') || `<p class="muted">${T('The list is empty for now.', 'Wala pang laman ang listahan.')}</p>`}</div>
+        <div class="row wrap" style="margin-top:22px"><button class="btn grow" id="cpy">${T('Make my own copy', 'Gumawa ng sariling kopya')}</button><button class="btn danger grow" id="rmf">${T('Remove from my line-ups', 'Alisin sa aking line-up')}</button></div>`;
+      const fo = $('#fo'); if (fo) fo.onchange = (e) => { setFollowing(id, e.target.checked); drawF(); };
+      $('#cpy').onclick = () => { const nid = copyFamily(id); if (nid) { toast(T('Copy made. You can change it.', 'Nagawa ang kopya. Puwede mo itong baguhin.')); go('#/mine/' + nid); } };
+      $('#rmf').onclick = () => { if (confirm(T('Remove this shared list from this phone?', 'Alisin ang listahang ito sa phone na ito?'))) { removeFamily(id); go('#/mine'); } };
+    };
+    drawF();
+    refreshFamily(l.follow.code);
+    const onFam = (e) => { if (e.detail === l.follow.code) drawF(); };
+    document.addEventListener('family', onFam);
+    return () => document.removeEventListener('family', onFam);
+  }
+
+  /* --- the owner's own list --- */
+  const save = () => { const L = myLists(); const i = L.findIndex((x) => x.id === id); const keep = L[i]; L[i] = { ...l, share: keep && keep.share }; l = L[i]; saveMyLists(L); pushSoon(); };
+  const draw = () => {
+    l = myLists().find((x) => x.id === id) || l;
+    const sh = l.share;
+    main.innerHTML = `<div class="row"><h1 class="grow">${esc(l.name)}</h1><button class="btn sm" id="rn">${T('Rename', 'Palitan ang pangalan')}</button></div>
+      <div class="card">${sh ? `
+        <div class="row wrap" style="gap:8px"><span class="fam-tag grow">👪 ${T('Shared with family', 'Ibinahagi sa pamilya')}</span><button class="btn sm" id="shr">${T('Link and QR', 'Link at QR')}</button></div>
+        <label class="toggle"><span><b>${T('Sing together', 'Sabay na umawit')}</b><br><span class="muted small">${T('When you open a hymn from this list, it opens on your family’s phones too.', 'Kapag nagbukas ka ng himno mula sa listahang ito, bubukas din ito sa phone ng pamilya.')}</span></span><input type="checkbox" id="ld" ${sh.lead ? 'checked' : ''}></label>`
+        : `<p style="margin:0 0 8px">${T('Share this list so your family can sing from it on their own phones.', 'Ibahagi ang listahang ito para makaawit ang pamilya mula sa kanilang sariling phone.')}</p>
+        <button class="btn primary wide" id="shr">👪 ${T('Share with family', 'Ibahagi sa pamilya')}</button>`}</div>
+      <div class="card" style="padding:6px 10px">${l.items.map((it, n) => hymnRow(it, n, `
+          <button class="mini" data-up="${n}" aria-label="${T('Move up', 'Iakyat')}">↑</button><button class="mini" data-dn="${n}" aria-label="${T('Move down', 'Ibaba')}">↓</button><button class="mini" data-rm="${n}" aria-label="${T('Remove', 'Alisin')}">✕</button>`)).join('') || `<p class="muted">${T('Empty. Open any hymn and tap “＋ My line-up”.', 'Wala pang laman. Magbukas ng himno at pindutin ang “＋ Aking line-up”.')}</p>`}</div>
       <label class="f" for="aq">${T('Add a hymn', 'Magdagdag ng himno')}</label>
       <div class="search">${searchIcon}<input id="aq" type="search" placeholder="${T('Number or words', 'Numero o salita')}"></div><div id="ar"></div>
       <div class="row" style="margin-top:22px"><button class="btn danger" id="del">${T('Delete this line-up', 'Burahin ang line-up')}</button></div>`;
+    $('#shr').onclick = () => openShareSheet(id, draw).then(draw);
+    const ld = $('#ld'); if (ld) ld.onchange = async (e) => {
+      await lead(id, e.target.checked, null); draw();
+      toast(e.target.checked ? T('Open a hymn from this list and it opens on their phones too.', 'Magbukas ng himno mula rito at bubukas din ito sa kanilang phone.') : T('Sing together is off.', 'Naka-off ang sabay na pag-awit.'));
+    };
     $$('[data-up]').forEach((b) => b.onclick = () => { const n = +b.dataset.up; if (n > 0) { [l.items[n - 1], l.items[n]] = [l.items[n], l.items[n - 1]]; save(); draw(); } });
     $$('[data-dn]').forEach((b) => b.onclick = () => { const n = +b.dataset.dn; if (n < l.items.length - 1) { [l.items[n + 1], l.items[n]] = [l.items[n], l.items[n + 1]]; save(); draw(); } });
     $$('[data-rm]').forEach((b) => b.onclick = () => { l.items.splice(+b.dataset.rm, 1); save(); draw(); });
     $('#rn').onclick = () => { const v = prompt(T('Name', 'Pangalan'), l.name); if (v && v.trim()) { l.name = v.trim(); save(); draw(); } };
-    $('#del').onclick = () => { if (confirm(T('Delete this line-up?', 'Burahin ang line-up na ito?'))) { saveMyLists(myLists().filter((x) => x.id !== id)); go('#/mine'); } };
+    $('#del').onclick = async () => {
+      if (!confirm(l.share ? T('Delete this line-up? It also stops sharing with your family.', 'Burahin ang line-up? Titigil din ang pagbabahagi sa pamilya.') : T('Delete this line-up?', 'Burahin ang line-up na ito?'))) return;
+      if (l.share) await stopSharing(id).catch(() => {});
+      saveMyLists(myLists().filter((x) => x.id !== id)); go('#/mine');
+    };
     const aq = $('#aq'), ar = $('#ar');
     aq.oninput = debounce(async () => {
       const rows = aq.value.trim() ? await searchHymns(aq.value).catch(() => []) : [];
